@@ -122,11 +122,15 @@ const OWN = [['luna-theme.css', 'luna-theme', '1.0.0', "ours: Luna's theme for G
 const files = new Map();
 const entries = [];
 for (const [file, pkg, rel, transform, note] of FILES) {
-  const src = join(dirOf(pkg), rel);
-  if (!existsSync(src)) throw new Error(`${file}: ${pkg} has no ${rel}`);
+  // Some packages have moved their UMD build from .umd.js to .umd.cjs between
+  // the versions pinned here and what is actually installed; take whichever exists.
+  const candidates = rel.endsWith('.umd.js') ? [rel, rel.replace(/\.umd\.js$/, '.umd.cjs')] : [rel];
+  const foundRel = candidates.find((r) => existsSync(join(dirOf(pkg), r)));
+  if (!foundRel) throw new Error(`${file}: ${pkg} has no ${rel}`);
+  const src = join(dirOf(pkg), foundRel);
   const buf = transform ? transform(readFileSync(src)) : readFileSync(src);
   files.set(file, buf);
-  entries.push({ file, package: pkg, version: versionOf(pkg), source: `npm ${pkg} ${rel}${note ? `; ${note}` : ''}`, sha256: sha256(buf) });
+  entries.push({ file, package: pkg, version: versionOf(pkg), source: `npm ${pkg} ${foundRel}${note ? `; ${note}` : ''}`, sha256: sha256(buf) });
 }
 for (const [file, pkg, version, source] of OWN) {
   const buf = readFileSync(join(own, file));

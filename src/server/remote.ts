@@ -40,19 +40,22 @@ export const CLIENT_ID = 'luna-studio';
 
 const b64url = (b: Buffer) => b.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
+/** `true` for an address plain http is fine for: loopback, or a local dev TLD (OSPanel/Valet/Herd-style `*.local`, `*.test`). */
+const isLocalHost = (host: string) => /^(localhost|127\.|\[::1\]|.*\.(local|test)$)/i.test(host);
+
 /** A dashboard URL as given: https unless it is a local address; no trailing slash. */
 export function normalizeDashboard(raw: string): string {
   let s = String(raw || '').trim();
   if (!s) throw new HttpError(422, 'Enter the dashboard address.');
-  if (!/^https?:\/\//i.test(s)) s = (/^(localhost|127\.|\[::1\])/i.test(s) ? 'http://' : 'https://') + s;
+  if (!/^https?:\/\//i.test(s)) s = (isLocalHost(s.split(/[/:]/)[0]) ? 'http://' : 'https://') + s;
   let u: URL;
   try {
     u = new URL(s);
   } catch {
     throw new HttpError(422, 'Not an address.');
   }
-  if (u.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) {
-    throw new HttpError(422, 'Use https (plain http only for localhost).');
+  if (u.protocol !== 'https:' && !isLocalHost(u.hostname)) {
+    throw new HttpError(422, 'Use https (plain http only for localhost or *.local/*.test).');
   }
   return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}`;
 }
