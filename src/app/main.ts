@@ -31,6 +31,9 @@ const UI = {
     dashboardPrompt: 'The address of your Luna dashboard:',
     exportZip: 'Export ZIP',
     importZip: 'Import ZIP',
+    exportPages: 'Export for GitHub Pages',
+    exportPagesDomainPrompt: 'Custom domain for GitHub Pages (CNAME) — leave empty for none:',
+    exportPagesDone: 'Downloaded: unzip it into your GitHub Pages repository.',
     preview: 'Preview',
     upload: 'Upload the folder here',
     uploadConfirm: 'Write the local folder’s pages, layouts, templates and site into %s? Records with the same id or address are replaced.',
@@ -58,6 +61,9 @@ const UI = {
     dashboardPrompt: 'Адрес вашего дашборда Luna:',
     exportZip: 'Экспорт ZIP',
     importZip: 'Импорт ZIP',
+    exportPages: 'Экспорт для GitHub Pages',
+    exportPagesDomainPrompt: 'Свой домен для GitHub Pages (CNAME) — оставьте пустым, если его нет:',
+    exportPagesDone: 'Скачано: распакуйте в репозиторий GitHub Pages.',
     preview: 'Предпросмотр',
     upload: 'Загрузить папку сюда',
     uploadConfirm: 'Записать страницы, макеты, шаблоны и сайт из локальной папки в %s? Записи с тем же id или адресом будут заменены.',
@@ -313,6 +319,37 @@ async function main(): Promise<void> {
   });
   const exportBtn = button(w.exportZip, () => editor?.runCommand('pages-manager:export'));
   const importBtn = button(w.importZip, () => editor?.runCommand('pages-manager:import'));
+  // Local folder only: the published pages as flat .html files + one style.css (and a CNAME, for
+  // a custom domain) — ready to drop into a GitHub Pages repo. Unlike "Export ZIP" (the designs,
+  // for working on them elsewhere), this has only what a publish already produced.
+  const exportPagesBtn = isRemote
+    ? null
+    : button(w.exportPages, async () => {
+        const remembered = store.get('ghPagesDomain') || '';
+        const domain = window.prompt(w.exportPagesDomainPrompt, remembered);
+        if (domain === null) return;
+        store.set('ghPagesDomain', domain);
+        say(w.working);
+        try {
+          const q = domain.trim() ? `?domain=${encodeURIComponent(domain.trim())}` : '';
+          const r = await fetch(`/studio/api/export-pages.zip${q}`, { headers: HEADERS });
+          if (!r.ok) {
+            const body = await r.json().catch(() => null);
+            throw new Error((body && body.error) || `HTTP ${r.status}`);
+          }
+          const blob = await r.blob();
+          const name = (r.headers.get('content-disposition')?.match(/filename="([^"]+)"/) || [])[1] || 'site-pages.zip';
+          const url = URL.createObjectURL(blob);
+          const a = el('a', { href: url, download: name });
+          document.body.append(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+          say(w.exportPagesDone);
+        } catch (e) {
+          say(fmt(w.failed, (e as Error).message), true);
+        }
+      });
   const extra: HTMLElement[] = [];
   if (isRemote) {
     // The folder → this application: the plugin imports the folder's archive here.
@@ -382,6 +419,7 @@ async function main(): Promise<void> {
     ...(mcpChip ? [mcpChip] : []),
     preview,
     exportBtn,
+    ...(exportPagesBtn ? [exportPagesBtn] : []),
     importBtn,
     ...extra,
     signBtn,

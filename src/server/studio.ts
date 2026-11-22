@@ -3,6 +3,7 @@ import type { Plugin } from 'vite';
 import { readArchive } from 'grapesjs-site-pages/archive';
 import { fail, HttpError, json, pathOf, queryOf, readBody, readJson, type Next, type Req, type Res } from './http';
 import { editorApi, previewHtml } from './localApi';
+import { buildGhPagesZip } from './ghPagesExport';
 import { ContentStore, contentApi } from './contentStore';
 import { FormsStore, formsApi } from './formsStore';
 import { normalizeDashboard, Remote } from './remote';
@@ -122,6 +123,22 @@ export function createStudio(opts: StudioOptions): Studio {
       res.setHeader('Content-Disposition', `attachment; filename="${name}.zip"`);
       res.setHeader('Cache-Control', 'no-store');
       return void res.end(Buffer.from(store.zip()));
+    }
+    if (p === '/studio/api/export-pages.zip' && method === 'GET') {
+      await store.flush();
+      const name = (store.records.get('site')?.name || 'site').replace(/[^\w.-]+/g, '-') || 'site';
+      const domain = queryOf(req).get('domain') || undefined;
+      let bytes: Uint8Array;
+      try {
+        bytes = buildGhPagesZip(store, { domain });
+      } catch (e) {
+        throw new HttpError(409, (e as Error).message);
+      }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${name}-pages.zip"`);
+      res.setHeader('Cache-Control', 'no-store');
+      return void res.end(Buffer.from(bytes));
     }
     if (p === '/studio/api/import' && method === 'POST') {
       // A site archive replaces the folder's designs (entries stay).

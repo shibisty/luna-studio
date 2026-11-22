@@ -1,0 +1,103 @@
+import { zipSync } from 'fflate';
+import { compose } from 'grapesjs-site-pages/archive';
+import type { Rec, SiteStore } from './siteStore';
+
+/**
+ * The published site as a plain static bundle, ready for GitHub Pages (or
+ * any static host): one flat `.html` file per page (`/` → `index.html`,
+ * `/ext-bc-policy` → `ext-bc-policy.html` — the naming GitHub Pages itself
+ * expects, and the one a site migrated from a flat-file host already used),
+ * a single shared `style.css`, and a `CNAME` file when a custom domain is
+ * given. Unlike the site archive (`/studio/api/export.zip`, for working on
+ * the designs elsewhere), this has no project data, no drafts, no `.studio/`
+ * — only what a publish already produced, composed the way a visitor would
+ * see it.
+ */
+
+export interface GhPagesOptions {
+  /** A custom domain: written to `CNAME` (GitHub Pages reads it on every push). */
+  domain?: string;
+}
+
+const esc = (s: string) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** `/` → `index`; `/ext-bc-policy` → `ext-bc-policy`; nested addresses flatten with `-`. */
+function slugToName(slug: string): string {
+  const s = slug.replace(/^\/+|\/+$/g, '').replace(/\//g, '-');
+  return s || 'index';
+}
+
+/**
+ * grapesjs-darkreader's own "Theme toggle" block bakes in, at the moment it
+ * is dropped on a page, whatever `src` the editor was mounted with for the
+ * darkreader.js runtime — here that is `/editor/darkreader.js`, a path this
+ * studio's own dev server answers (so the editor's canvas and its own
+ * preview work without a CDN). A page exported on its own has no such
+ * server, so every occurrence is pointed at the same CDN copy the plugin
+ * itself defaults to.
+ */
+const DARKREADER_CDN = 'https://cdn.jsdelivr.net/npm/darkreader@4.9.135/darkreader.min.js';
+const fixDarkreaderSrc = (s: string): string => s.split('/editor/darkreader.js').join(DARKREADER_CDN);
+
+/** Builds the static bundle as ZIP bytes. Throws if nothing is published yet. */
+export function buildGhPagesZip(store: SiteStore, opts: GhPagesOptions = {}): Uint8Array {
+  const site = store.records.get('site');
+  const pages = store
+    .list('page')
+    .filter((r) => r.status === 'published' && r.published)
+    .filter((r) => !r.template_id); // an entry of the *old* template-as-design kind has no html of its own
+
+  if (!pages.length) throw new Error('Nothing is published yet.');
+
+  // One file per address; also used to turn an internal link (the page's own address) into the
+  // matching file name, the way a flat static host needs it.
+  const fileOf = new Map<string, string>();
+  for (const p of pages) if (p.slug) fileOf.set(p.slug.replace(/\/+$/, '') || '/', `${slugToName(p.slug)}.html`);
+
+  function internalLinks(html: string): string {
+    return html.replace(/((?:href|src)=")(\/[a-z0-9][a-z0-9\-/]*)("|\/")/gi, (m, pre, addr, post) => {
+      const clean = addr.replace(/\/+$/, '') || '/';
+      const file = fileOf.get(clean);
+      return file ? `${pre}${file}${post.startsWith('/') ? '"' : post}` : m;
+    });
+  }
+
+  const cssBlocks: string[] = [];
+  const seenCss = new Set<string>();
+  const addCss = (css: string | undefined | null) => {
+    const t = (css || '').trim();
+    if (t && !seenCss.has(t)) {
+      seenCss.add(t);
+      cssBlocks.push(t);
+    }
+  };
+  addCss(site?.published?.css);
+
+  const files: Record<string, Uint8Array> = {};
+  const enc = new TextEncoder();
+  const layoutCache = new Map<string, Rec | undefined>();
+  const layoutOf = (id: string | null | undefined) => {
+    if (!id) return undefined;
+    if (!layoutCache.has(id)) layoutCache.set(id, store.records.get(id));
+    return layoutCache.get(id);
+  };
+
+  for (const rec of pages) {
+    const layout = layoutOf(rec.layout_id);
+    addCss(layout?.published?.css);
+    addCss(rec.published!.css);
+    const body = internalLinks(fixDarkreaderSrc(compose(layout?.published?.html, rec.published!.html || '')));
+    const title = esc(String(rec.values?.['seo.title'] || rec.name));
+    const description = rec.values?.['seo.description'] ? `<meta name="description" content="${esc(String(rec.values['seo.description']))}">\n` : '';
+    const html =
+      `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n` +
+      `<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n${description}` +
+      `<link rel="stylesheet" href="style.css">\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
+    files[fileOf.get(rec.slug!.replace(/\/+$/, '') || '/')!] = enc.encode(html);
+  }
+
+  files['style.css'] = enc.encode(fixDarkreaderSrc(cssBlocks.join('\n\n')));
+  if (opts.domain?.trim()) files['CNAME'] = enc.encode(opts.domain.trim() + '\n');
+
+  return zipSync(files, { mtime: new Date() });
+}
