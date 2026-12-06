@@ -12,6 +12,7 @@ import { localized, RU, WORDS, type Words } from './words';
 import { uploader, type FilesConfig } from './uploads';
 import { mcpBridge, type McpBridgeOptions } from './mcpBridge';
 import { lunaAuth, type AuthEditorOptions } from './auth';
+import { livePreviewCss } from './livePreview';
 
 export { loadBundle, SCRIPTS, STYLES, TUI_SCRIPTS, TUI_STYLES } from './bundle';
 export { WORDS, RU, BLOCK_LABELS, BUTTON_TITLES, localized } from './words';
@@ -313,6 +314,10 @@ export function mount(cfg: MountConfig): AnyEditor {
   window.editor = editor;
   if (up) editor.onReady(() => up.loadImages(editor));
   editor.onReady(() => pagesSections(cfg.pagesSections || ['page', 'component']));
+  // A page's/layout's canvas shows only its own CSS (grapesjs-site-pages
+  // composes layout + site only at publish); mirror that composition live,
+  // for display only — see livePreview.ts.
+  editor.onReady(() => livePreviewCss(editor, { pagesApi: cfg.pagesApi, headers }));
   editor.onReady(() => {
     // Plugins add their CSS as they start: the theme goes after it.
     document.querySelectorAll('link[href*="luna-theme.css"]').forEach((l) => document.head.appendChild(l));
