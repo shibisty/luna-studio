@@ -52,7 +52,7 @@ https://dashboard.shibisty.com), `--open`, `--mcp`, `--mcp-port <n>`,
 
 ```
 my-site/
-  lunastudio.json   {"site": "site", "port": 5174, "mcp": true}
+  lunastudio.json   {"site": "site", "port": 5174, "mcp": true}  (true: the site's own MCP port)
   package.json      scripts start (lunastudio start --open), studio, mcp, export, import;
                     luna-studio in devDependencies, so the scripts and Claude use the project's version
   site/             the site (below): an empty home page
@@ -65,8 +65,8 @@ and runs `npm install`. Every command looks for the nearest
 `lunastudio.json` upwards from the working directory and takes the site
 folder, the ports, `host`, `dashboard`, `open` and `mcp` (`true`, or
 `{"port", "token"}`) from it; options on the command line win. `start`
-and `mcp` read the same `mcp` port, so two projects with different ports
-run side by side.
+and `mcp` read the same `mcp` settings; without a fixed port each site
+folder has its own, so projects run side by side (see Claude (MCP)).
 
 While a studio runs it keeps `site/.studio/server.json` (its pid and URL):
 a second `start` on the same folder and `import` refuse, `export` reads
@@ -124,6 +124,53 @@ is published as data (`<script type="application/json" data-luna-darkreader>`):
 luna-pages adds its theme script to such pages, so the site needs no custom
 code for it. Dark Reader for the canvas preview comes from the bundle.
 
+## Sign-in on the site (luna-auth)
+
+The **Sign-in** blocks let a site's visitors sign in to luna-auth (the
+project's users): drop them on a page or a layout and publish.
+
+| Block | What it is |
+|---|---|
+| Sign-in button, Sign-up button | `data-luna-auth="signin"` (`data-luna-auth-tab="signup"`): opens the sign-in window — sign in, create an account (with a name), forgotten password, a new password; hidden once signed in. Trait *Then go to*: `data-luna-auth-after="/account"` |
+| Sign-out button | `data-luna-auth="signout"`; hidden for guests |
+| User menu | a sign-in button and, for signed-in visitors, `{{user.name}}` with a sign-out button |
+| Only for signed-in, Only for guests | `data-luna-auth-show="users"` / `"guests"`: a part shown to one kind of visitor (both are shown, outlined, in the canvas) |
+| Profile form | `form[data-luna-auth="profile"]`: its `profile.*` inputs are the visitor's own data in luna-auth (`PATCH /v1/me/data`); `user.email` / `user.username` inputs are read-only |
+| User name, User email | `{{user.name}}`, `{{user.email}}` |
+
+Placeholders work in text and in `href`, `src`, `alt`, `title`, `value`,
+`placeholder`: `{{user.email}}`, `{{user.username}}`, `{{user.id}}`,
+`{{user.name}}` (`profile.name`, else the username or the email's name) and
+`{{profile.<key>}}` (any of the visitor's `profile.*` data). A guest sees them empty.
+
+**Access of a page** — the *Access* tab of a page's properties: as the parent
+page (default), everyone, **only signed-in visitors**, or only guests (a sign-in
+page), and where a visitor the page is not for is sent (`access`,
+`access.redirect` in the page's values). luna-pages gives the body of a page
+only for signed-in visitors (and of the pages under it) only to a visitor whose
+token luna-auth confirms; anyone else gets the layout with a gate, and the
+runtime fetches the body once the visitor signs in (or sends a guest to the
+sign-in page with `?next=`). A page only for guests sends signed-in visitors on.
+
+**Sign-in settings** — the user icon in the options panel: luna-auth's and
+luna-pages' public addresses (taken from the dashboard's when the studio is
+signed in), the project's **browser key** (`pk_…`, with `auth:login` and
+`pages:read`, the site's origins allowed; a server key is refused here and by
+luna-pages), the window's language and accent color. They are kept in the
+site's values (`auth.*`) and published on every page and layout that needs them
+as `<script type="application/json" data-luna-auth-config>`, which luna-pages
+keeps as data and answers with its `/runtime/auth.js`. Change them, then publish
+again.
+
+The runtime is `src/runtime` (`npm run build:runtime` → `public/runtime/luna-auth.js`;
+`npm run sync:pages` copies it into luna-pages). In the studio's preview (and the
+dashboard's) it sends nothing anywhere: a switch at the bottom shows the page as
+a guest or as a sample visitor. *Export for GitHub Pages* writes a page only for
+signed-in visitors as its gate and adds `luna-auth.js`; its body is fetched
+from luna-pages, so upload the site to its application too. On the site,
+`window.lunaAuth` (`user`, `data`, `token()`, `open()`, `signOut()`, `on(fn)`) and
+the `luna-auth:change` event are there for blueprints.
+
 ## Signing in
 
 The studio uses OAuth 2.0's authorization code flow with PKCE against the
@@ -148,7 +195,7 @@ and a footer, a mobile version checked on a screenshot. The studio comes
 with an MCP server for that, `lunastudio mcp` (based on grapesjs-mcp):
 
 ```
-Claude Code ──MCP (stdio)──► lunastudio mcp ──WebSocket (127.0.0.1:8765)──► the studio's editor
+Claude Code ──MCP (stdio)──► lunastudio mcp ──WebSocket (127.0.0.1:<the site's port>)──► the studio's editor
 ```
 
 In a project made by `lunastudio new` it is all set: `npm start`, keep
@@ -185,14 +232,44 @@ JavaScript.
 
 | | Server (environment / option) | Studio |
 | --- | --- | --- |
-| port | `GJS_MCP_PORT`, `--port` (default 8765) | `--mcp-port <n>`, `STUDIO_MCP=<n>` in dev |
+| port | `GJS_MCP_PORT`, `--port` (default: the site's own) | `--mcp-port <n>`, `STUDIO_MCP=<n>` in dev |
+| site folder | `--site <dir>` (default: the project's, or `./site`) | the one it serves |
 | token | `GJS_MCP_TOKEN`, `--token` | `GJS_MCP_TOKEN` |
 | page origins | `GJS_MCP_ORIGINS` (default localhost, 127.0.0.1, [::1], any port; `*` any) | |
 | answer timeout | `GJS_MCP_TIMEOUT_MS` (default 20000) | |
 
+### Several projects, several chats
+
+Every site folder has its own MCP port (20000–29999, worked out from the
+folder's path), so nothing needs configuring to work on several projects at
+once, each in its own Claude chat: `npm start` and `claude` in each project.
+`lunastudio mcp` writes the port it listens on to `site/.studio/mcp.json`
+(with its pid and token), the studio hands it to the editor
+(`GET /studio/api/mcp`), and the editor asks again before every reconnect
+and every 3 s. When the port is taken (a second chat on the same project,
+another program) the server takes the next free one, and the open editor
+moves to it: the newest chat of a project has the editor. When it exits,
+the editor goes back to the other one. A fixed port (`mcp.port` in
+`lunastudio.json`, `--port` / `--mcp-port`, `GJS_MCP_PORT`) still works as
+before; without a site folder the port is 8765. Keep `.studio/mcp.json` out
+of git (`lunastudio new` writes that into `.gitignore`).
+
+The open ports are shown in three places:
+
+- `lunastudio start` prints the site's port and then a line whenever a
+  Claude chat of the site starts or stops:
+  ```
+    mcp     ws://127.0.0.1:28664 (this site's port)
+    mcp     open port 28664 (1 Claude chat)  [12:18:44]
+    mcp     open ports 28664, 28665 (the editor) (2 Claude chats)  [12:19:26]
+  ```
+- the **MCP** chip in the editor's bar: `MCP :28665 +1` (the port the editor
+  uses, and how many more servers are open); its tooltip lists them all;
+- `GET /studio/api/mcp` → `{mcp, servers: [{port, pid, url, started}]}`, and
+  `editor_status` tells Claude its own port (`mcp.port`).
+
 The WebSocket listens on 127.0.0.1 only and checks the page's `Origin`.
-One editor tab at a time is connected (a newer one takes over), and one
-server per port: give two Claude sessions different ports. The editor's
+One editor tab at a time is connected (a newer one takes over). The editor's
 canvas shows the open record alone (a page without its layout and the
 site's CSS); the preview shows them together.
 
@@ -243,8 +320,10 @@ without a CORS preflight (never answered) and DNS rebinding gets 403.
 ```
 npm install
 npm run dev                 # Vite with hot reload; the site in ./site (STUDIO_DIR), STUDIO_DASHBOARD
-npm test                    # vitest: the folder store, the API, the sign-in, the MCP server
-npm run build               # the bundle, dist/editor, dist/app, dist/server
+npm test                    # vitest: the folder store, the API, the sign-in, the MCP server, the sign-in runtime
+npm run build               # the bundle, the sign-in runtime, dist/editor, dist/app, dist/server
+npm run build:runtime       # only the sign-in runtime: public/runtime/luna-auth.js
+npm run sync:pages [path]   # the runtime into luna-pages' app/render/runtime (then rebuild luna-pages)
 npm run bundle              # only the editor bundle: public/editor from node_modules
 npm run sync:dashboard [path]   # try a local build in luna-dashboard's resources/editor (before publishing)
 ```

@@ -3,7 +3,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import WebSocket from 'ws';
 import { createMcp, type Mcp } from '../src/mcp';
-import { mcpConfig } from '../src/server/studio';
+import { mkdtempSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { currentMcp, mcpConfig } from '../src/server/studio';
+import { clearMcpRun, readMcpRun, readMcpRuns, sitePort, writeMcpRun } from '../src/server/mcpPort';
+import { describeMcp } from '../src/server/commands';
+import { mcpServers } from '../src/server/studio';
 
 let mcp: Mcp;
 let client: Client;
@@ -143,5 +149,65 @@ describe('the studio side', () => {
     expect(mcpConfig(null)).toBeNull();
     expect(mcpConfig(true)).toEqual({ url: 'ws://127.0.0.1:8765', token: '' });
     expect(mcpConfig({ port: 9001, token: 't' })).toEqual({ url: 'ws://127.0.0.1:9001', token: 't' });
+    expect(mcpConfig(true, '/x/a/site')).toEqual({ url: `ws://127.0.0.1:${sitePort('/x/a/site')}`, token: '' });
+    expect(mcpConfig({ port: 9001 }, '/x/a/site')!.url).toBe('ws://127.0.0.1:9001');
   });
+
+  it('gives every site folder its own port', () => {
+    const a = sitePort('/home/me/shop/site');
+    expect(sitePort('/home/me/shop/site/')).toBe(a);
+    expect(a).toBeGreaterThanOrEqual(20000);
+    expect(a).toBeLessThan(30000);
+    const ports = new Set(['blog', 'shop', 'landing', 'docs', 'cafe', 'portfolio'].map((n) => sitePort(`/home/me/${n}/site`)));
+    expect(ports.size).toBe(6);
+  });
+
+  it('follows the MCP server running for the site', () => {
+    const site = mkdtempSync(path.join(os.tmpdir(), 'luna-mcp-'));
+    expect(currentMcp(true, site)!.url).toBe(`ws://127.0.0.1:${sitePort(site)}`);
+    writeMcpRun(site, { port: 23456, token: 'k', pid: process.pid });
+    expect(readMcpRun(site)).toMatchObject({ port: 23456, token: 'k', pid: process.pid });
+    expect(currentMcp(true, site)).toEqual({ url: 'ws://127.0.0.1:23456', token: 'k' });
+    expect(currentMcp(null, site)).toBeNull();
+    clearMcpRun(site, process.pid + 1); // another server's: kept
+    expect(readMcpRun(site)).not.toBeNull();
+    clearMcpRun(site);
+    expect(readMcpRun(site)).toBeNull();
+    writeMcpRun(site, { port: 23456, token: '', pid: 2 ** 22 + 12345 }); // a dead process
+    expect(currentMcp(true, site)!.url).toBe(`ws://127.0.0.1:${sitePort(site)}`);
+  });
+
+  it('lists every open port of the site, the newest has the editor', () => {
+    const site = mkdtempSync(path.join(os.tmpdir(), 'luna-mcp-'));
+    expect(describeMcp([])).toMatch(/no Claude chat/);
+    const parent = process.ppid; // another live process: a second chat
+    writeMcpRun(site, { port: 24000, token: '', pid: parent });
+    writeMcpRun(site, { port: 2 ** 15, token: '', pid: 2 ** 22 + 12345 }); // gone: not listed
+    writeMcpRun(site, { port: 24001, token: 't', pid: process.pid });
+    expect(readMcpRuns(site).map((r) => r.port)).toEqual([24000, 24001]);
+    expect(mcpServers(true, site).map((r) => r.url)).toEqual(['ws://127.0.0.1:24000', 'ws://127.0.0.1:24001']);
+    expect(mcpServers(null, site)).toEqual([]);
+    expect(currentMcp(true, site)).toEqual({ url: 'ws://127.0.0.1:24001', token: 't' });
+    expect(describeMcp(readMcpRuns(site))).toBe('open ports 24000, 24001 (the editor) (2 Claude chats)');
+    clearMcpRun(site);
+    expect(describeMcp(readMcpRuns(site))).toBe('open port 24000 (1 Claude chat)');
+    expect(currentMcp(true, site)!.url).toBe('ws://127.0.0.1:24000');
+    clearMcpRun(site, parent);
+    expect(readMcpRuns(site)).toEqual([]);
+  });
+});
+
+describe('a taken port', () => {
+  it('moves to the next free one with tryNext, fails without', async () => {
+    const taken = mcp; // listens on `port`
+    const other = createMcp({ port, log: () => undefined });
+    await expect(other.listening).rejects.toThrow(/EADDRINUSE/);
+    await other.close();
+    const next = createMcp({ port, tryNext: 5, log: () => undefined });
+    const p = await next.listening;
+    expect(p).not.toBe(port);
+    expect(p).toBeGreaterThan(0);
+    await next.close();
+    expect(taken).toBe(mcp);
+});
 });

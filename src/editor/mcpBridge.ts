@@ -17,8 +17,17 @@ export interface McpBridgeOptions {
   token?: string;
   /** Reconnect when the server is not there or goes away (default true): 1 s, doubling up to 10 s. */
   autoReconnect?: boolean;
-  /** Connected or not. */
-  onStatus?: (connected: boolean) => void;
+  /**
+   * Where the server is now, asked before every (re)connect and every few
+   * seconds while connected (the studio: GET /studio/api/mcp). A different
+   * answer moves the editor to that server: the newest Claude chat of the
+   * site gets it. null or an error keeps url and token.
+   */
+  resolve?: () => Promise<{ url: string; token?: string } | null>;
+  /** How often to ask `resolve` while connected, ms (default 3000). */
+  resolveEvery?: number;
+  /** Connected or not, and the server's URL. */
+  onStatus?: (connected: boolean, url: string) => void;
   /** A dot in the corner showing the connection (default false). */
   badge?: boolean;
 }
@@ -28,7 +37,7 @@ export const DEFAULT_MCP_URL = 'ws://127.0.0.1:8765';
 const DEVICES = ['desktop', 'tablet', 'mobile'];
 
 export function mcpBridge(opts: McpBridgeOptions = {}) {
-  const o = { url: DEFAULT_MCP_URL, token: '', autoReconnect: true, badge: false, ...opts };
+  const o = { url: DEFAULT_MCP_URL, token: '', autoReconnect: true, badge: false, resolveEvery: 3000, ...opts };
 
   return (editor: AnyEditor) => {
     const wrapper = () => editor.getWrapper();
@@ -343,7 +352,7 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
         dot.style.background = on ? '#22c55e' : '#ef4444';
         dot.title = on ? 'MCP: connected' : 'MCP: not connected';
       }
-      o.onStatus?.(on);
+      o.onStatus?.(on, o.url);
     };
     if (o.badge) {
       dot = document.createElement('div');
@@ -351,11 +360,29 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
       dot.title = 'MCP: not connected';
       document.body.appendChild(dot);
     }
-    o.onStatus?.(false);
+    o.onStatus?.(false, o.url);
 
     const send = (m: unknown) => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
 
-    function connect() {
+    let watch: ReturnType<typeof setInterval> | undefined;
+    /** Asks `resolve`; true when the server moved. */
+    async function locate(): Promise<boolean> {
+      if (!o.resolve) return false;
+      try {
+        const r = await o.resolve();
+        if (!r || !r.url) return false;
+        const moved = r.url !== o.url || (r.token ?? '') !== o.token;
+        o.url = r.url;
+        o.token = r.token ?? '';
+        return moved;
+      } catch {
+        return false;
+      }
+    }
+
+    async function connect() {
+      if (stopped) return;
+      await locate();
       if (stopped) return;
       const url = o.url + (o.token ? (o.url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(o.token) : '');
       const sock = new WebSocket(url);
@@ -384,7 +411,12 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
       };
       sock.onclose = () => {
         if (ws !== sock) return;
-        setStatus(false);
+        if (up) o.onStatus?.(false, o.url);
+        up = false;
+        if (dot) {
+          dot.style.background = '#ef4444';
+          dot.title = 'MCP: not connected';
+        }
         if (o.autoReconnect && !stopped) {
           timer = setTimeout(connect, delay);
           delay = Math.min(delay * 2, 10000);
@@ -399,6 +431,22 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
       };
     }
 
+    // A newer server of the site (another Claude chat): move to it.
+    if (o.resolve && o.resolveEvery > 0)
+      watch = setInterval(async () => {
+        if (stopped || !ws || ws.readyState !== 1) return;
+        const sock = ws;
+        if ((await locate()) && ws === sock) {
+          clearTimeout(timer);
+          delay = 1000;
+          ws = null;
+          sock.onclose = null;
+          sock.close(1000, 'moved to a newer MCP server');
+          setStatus(false);
+          void connect();
+        }
+      }, o.resolveEvery);
+
     // After grapesjs-pages has opened the first record.
     editor.onReady(() => {
       const p = pm();
@@ -412,6 +460,7 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
       disconnect() {
         stopped = true;
         clearTimeout(timer);
+        clearInterval(watch);
         if (ws) ws.close();
         dot?.remove();
       },

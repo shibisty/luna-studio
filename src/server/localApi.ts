@@ -1,6 +1,7 @@
 import { compose } from 'grapesjs-site-pages/archive';
 import { fail, HttpError, ifMatch, json, readJson, type Req, type Res } from './http';
 import { type Kind, type Rec, SiteStore } from './siteStore';
+import { AUTH_RUNTIME_PATH, hasAuth } from './authPages';
 
 /**
  * The local folder over HTTP, as luna-pages offers it to the editor:
@@ -120,7 +121,10 @@ export function previewHtml(store: SiteStore, id: string): { status: number; htm
   const site = store.records.get('site');
   const css = [site?.published?.css, layout?.published?.css, design.published.css].filter(Boolean).join('\n');
   const title = String(page.values?.['seo.title'] || page.name);
-  const body = compose(layout?.published?.html, design.published.html || '');
+  let body = compose(layout?.published?.html, design.published.html || '');
+  // Sign-in components: the runtime, in its preview mode here (the sandbox's
+  // opaque origin): a switch shows the page to a guest or a sample visitor.
+  if (hasAuth(body)) body += `\n<script src="${AUTH_RUNTIME_PATH}" defer></script>`;
   return {
     status: 200,
     html: `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${esc(title)}</title>\n<style>${css.replace(/<\/style/gi, '<\\/style')}</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`,

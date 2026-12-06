@@ -11,6 +11,7 @@
 import { localized, RU, WORDS, type Words } from './words';
 import { uploader, type FilesConfig } from './uploads';
 import { mcpBridge, type McpBridgeOptions } from './mcpBridge';
+import { lunaAuth, type AuthEditorOptions } from './auth';
 
 export { loadBundle, SCRIPTS, STYLES, TUI_SCRIPTS, TUI_STYLES } from './bundle';
 export { WORDS, RU, BLOCK_LABELS, BUTTON_TITLES, localized } from './words';
@@ -18,6 +19,8 @@ export type { Words } from './words';
 export type { FilesConfig } from './uploads';
 export { mcpBridge, DEFAULT_MCP_URL } from './mcpBridge';
 export type { McpBridgeOptions } from './mcpBridge';
+export { lunaAuth, configMarkup, SITE_KEYS as AUTH_SITE_KEYS } from './auth';
+export type { AuthEditorOptions } from './auth';
 
 type AnyEditor = any;
 declare const window: Window & Record<string, any>;
@@ -82,6 +85,12 @@ export interface MountConfig {
   pagesOptions?: Record<string, unknown>;
   /** Connect to Luna Studio's MCP server (`lunastudio mcp`), so Claude can edit the site. */
   mcp?: McpBridgeOptions | null;
+  /**
+   * The sign-in components (luna-auth): luna-auth's and luna-pages' public
+   * addresses offered when the site's sign-in settings have none; `false`
+   * leaves the components out.
+   */
+  auth?: { auth?: string; pages?: string; texts?: AuthEditorOptions['texts'] } | false;
 }
 
 /**
@@ -156,11 +165,17 @@ function pagesSections(show: string[]): void {
   }).observe(document.body, { childList: true, subtree: true });
 }
 
+/** The sign-in settings on the records with sign-in components or an access of their own (see auth.ts). */
+async function authMarkup(out: { html: string; css: string; kind: string; record?: unknown }): Promise<{ html: string; css: string } | void> {
+  const la = window.editor && window.editor.LunaAuth;
+  if (la) return la.markup(out);
+}
+
 /** The publish hooks of the open record, one after another. */
-async function publishMarkup(out: { html: string; css: string; kind: string }): Promise<{ html: string; css: string } | void> {
+async function publishMarkup(out: { html: string; css: string; kind: string; record?: unknown }): Promise<{ html: string; css: string } | void> {
   let cur = { html: out.html, css: out.css };
-  for (const hook of [scriptsMarkup, themeMarkup]) {
-    const r = await hook({ ...cur, kind: out.kind });
+  for (const hook of [scriptsMarkup, themeMarkup, authMarkup]) {
+    const r = await hook({ ...cur, kind: out.kind, record: out.record });
     if (r) cur = r;
   }
   if (cur.html !== out.html || cur.css !== out.css) return cur;
@@ -250,6 +265,11 @@ export function mount(cfg: MountConfig): AnyEditor {
         rest: cfg.forms ? { url: cfg.forms.api, headers: cfg.forms.headers || headers } : null,
         submitUrl: (cfg.forms && cfg.forms.submitUrl) || null,
       }),
+    // Sign-in: buttons, parts for signed-in visitors or guests, a profile
+    // form, {{user.…}}; a page's access; the site's sign-in settings.
+    ...(cfg.auth === false
+      ? []
+      : [lunaAuth({ lang, defaults: { auth: cfg.auth?.auth, pages: cfg.auth?.pages }, texts: cfg.auth ? cfg.auth.texts : undefined, say })]),
     ...(cfg.mcp ? [mcpBridge(cfg.mcp)] : []),
     ...(cfg.plugins || [])
   );

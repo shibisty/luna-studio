@@ -21,6 +21,7 @@ interface State {
   accounts: Array<{ url: string; developer: { name?: string; email?: string } }>;
   current: string | null;
   mcp: { url: string; token: string } | null;
+  mcpServers?: Array<{ port: number; pid: number; url: string }>;
 }
 
 const UI = {
@@ -53,6 +54,8 @@ const UI = {
     mcp: 'MCP',
     mcpOn: 'Claude is connected (MCP server at %s)',
     mcpOff: 'Waiting for the MCP server at %s: start Claude Code with lunastudio mcp',
+    mcpPorts: 'Open MCP ports of this site: %s',
+    mcpNone: 'No MCP server of this site is running',
   },
   ru: {
     local: 'Локальная папка',
@@ -83,6 +86,8 @@ const UI = {
     mcp: 'MCP',
     mcpOn: 'Claude подключён (MCP-сервер %s)',
     mcpOff: 'Ждём MCP-сервер %s: запустите Claude Code с lunastudio mcp',
+    mcpPorts: 'Открытые MCP-порты этого сайта: %s',
+    mcpNone: 'MCP-серверы этого сайта не запущены',
   },
 };
 type UiWords = (typeof UI)['en'];
@@ -403,13 +408,37 @@ async function main(): Promise<void> {
     );
   }
 
-  // Claude's connection (luna-studio --mcp): a chip, green when the MCP server is there.
+  // Claude's connection (luna-studio --mcp): a chip, green when the MCP server is there,
+  // with the port the editor uses and how many servers (Claude chats) the site has open.
+  type McpServer = { port: number; pid: number; url: string };
   const mcpChip = state.mcp ? el('span', { class: 'mcp', role: 'status', 'aria-live': 'polite' }, w.mcp) : null;
-  const mcpStatus = (on: boolean) => {
+  let mcpOn = false;
+  let mcpUrl = state.mcp?.url || '';
+  let mcpList: McpServer[] = state.mcpServers || [];
+  const portOfUrl = (u: string) => (u.match(/:(\d+)(?:[/?]|$)/) || [])[1] || '';
+  const mcpPaint = () => {
     if (!mcpChip || !state.mcp) return;
-    mcpChip.classList.toggle('on', on);
-    mcpChip.title = fmt(on ? w.mcpOn : w.mcpOff, state.mcp.url);
+    mcpChip.classList.toggle('on', mcpOn);
+    const extra = mcpList.length > 1 ? ` +${mcpList.length - 1}` : '';
+    mcpChip.textContent = `${w.mcp} :${portOfUrl(mcpUrl)}${extra}`;
+    const ports = mcpList.map((x) => (x.url === mcpUrl ? `${x.port} ←` : String(x.port))).join(', ');
+    mcpChip.title = [fmt(mcpOn ? w.mcpOn : w.mcpOff, mcpUrl), ports ? fmt(w.mcpPorts, ports) : w.mcpNone].join('\n');
   };
+  const mcpStatus = (on: boolean, url: string) => {
+    mcpOn = on;
+    mcpUrl = url;
+    mcpPaint();
+  };
+  // Each site has its own MCP server (its Claude chat): ask the studio where it is now.
+  const mcpWhere = async () => {
+    const r = await fetch('/studio/api/mcp', { cache: 'no-store' });
+    if (!r.ok) return null;
+    const j = await r.json();
+    mcpList = Array.isArray(j.servers) ? j.servers : [];
+    mcpPaint();
+    return j.mcp as { url: string; token: string } | null;
+  };
+  mcpPaint();
 
   bar.append(
     el('span', { class: 'title' }, 'Luna Studio'),
@@ -454,8 +483,30 @@ async function main(): Promise<void> {
     callbacks: { dropbox: '/editor/dropbox-callback.html', microsoft: '/editor/microsoft-callback.html' },
     status: say,
     pagesOptions: { archiveName: () => `${(isRemote ? remoteName : state.site) || 'site'}-${new Date().toISOString().slice(0, 10)}` },
-    mcp: state.mcp ? { url: state.mcp.url, token: state.mcp.token, onStatus: mcpStatus } : null,
+    mcp: state.mcp ? { url: state.mcp.url, token: state.mcp.token, onStatus: mcpStatus, resolve: mcpWhere } : null,
+    // The sign-in settings start from the application's Luna (its own services).
+    auth: isRemote ? lunaServices((target as any).url) : {},
   });
+}
+
+/**
+ * luna-auth's and luna-pages' public addresses next to a dashboard, the way
+ * the dashboard names them itself: dashboard.example.com → auth.example.com,
+ * pages.example.com; a local dashboard → its local ports.
+ */
+function lunaServices(dashboard: string): { auth?: string; pages?: string } {
+  try {
+    const u = new URL(dashboard);
+    if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') {
+      return { auth: `${u.protocol}//${u.hostname}:8081`, pages: `${u.protocol}//${u.hostname}:8082` };
+    }
+    const [first, ...rest] = u.hostname.split('.');
+    if (first !== 'dashboard' || !rest.length) return {};
+    const host = (name: string) => `${u.protocol}//${[name, ...rest].join('.')}${u.port ? ':' + u.port : ''}`;
+    return { auth: host('auth'), pages: host('pages') };
+  } catch {
+    return {};
+  }
 }
 
 main().catch((e) => {

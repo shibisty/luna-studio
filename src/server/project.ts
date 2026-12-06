@@ -24,7 +24,7 @@ export interface ProjectConfig {
   dashboard?: string;
   /** Open the browser on `start`. */
   open?: boolean;
-  /** Claude's MCP server: `true` for port 8765, or its port and token. Both `start` and `mcp` read it. */
+  /** Claude's MCP server: `true` for the site's own port, or a fixed port and a token. Both `start` and `mcp` read it. */
   mcp?: boolean | { port?: number; token?: string };
 }
 
@@ -76,7 +76,7 @@ export interface NewOptions {
   title?: string;
   /** The luna-studio range in devDependencies (default `^<this version>`). */
   version: string;
-  /** Claude's MCP port (default 8765). */
+  /** A fixed MCP port (default: none, the site's own). */
   mcpPort?: number;
   /** The studio's port (default 5174). */
   port?: number;
@@ -127,7 +127,7 @@ export async function createProject(dir: string, opts: NewOptions): Promise<stri
   );
   // Claude Code starts the MCP server itself: node and a path work the same on every OS (npx needs `cmd /c` on Windows).
   await write('.mcp.json', JSON.stringify({ mcpServers: { 'luna-studio': { command: 'node', args: [BIN, 'mcp'] } } }, null, 2) + '\n');
-  await write('.gitignore', 'node_modules/\n*.zip\n*.log\n');
+  await write('.gitignore', 'node_modules/\n*.zip\n*.log\n**/.studio/server.json\n**/.studio/mcp.json\n');
   await write(
     'CLAUDE.md',
     `# ${title}

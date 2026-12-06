@@ -1,6 +1,7 @@
 import { zipSync } from 'fflate';
 import { compose } from 'grapesjs-site-pages/archive';
 import type { Rec, SiteStore } from './siteStore';
+import { accessOf, authRuntime, gate, hasAuth } from './authPages';
 
 /**
  * The published site as a plain static bundle, ready for GitHub Pages (or
@@ -12,6 +13,13 @@ import type { Rec, SiteStore } from './siteStore';
  * the designs elsewhere), this has no project data, no drafts, no `.studio/`
  * — only what a publish already produced, composed the way a visitor would
  * see it.
+ *
+ * Sign-in: a page only for signed-in visitors (its access, or its parent's)
+ * goes out as its gate — the layout and `<div data-luna-auth-gate="/slug">`
+ * in place of the body, which stays in Luna: the sign-in runtime (the
+ * bundle's `luna-auth.js`) fetches it from luna-pages with the visitor's
+ * token. So the site must be uploaded to its Luna application too, and its
+ * sign-in settings must name luna-pages and the project's browser key.
  */
 
 export interface GhPagesOptions {
@@ -55,11 +63,30 @@ export function buildGhPagesZip(store: SiteStore, opts: GhPagesOptions = {}): Ui
   for (const p of pages) if (p.slug) fileOf.set(p.slug.replace(/\/+$/, '') || '/', `${slugToName(p.slug)}.html`);
 
   function internalLinks(html: string): string {
-    return html.replace(/((?:href|src)=")(\/[a-z0-9][a-z0-9\-/]*)("|\/")/gi, (m, pre, addr, post) => {
-      const clean = addr.replace(/\/+$/, '') || '/';
-      const file = fileOf.get(clean);
-      return file ? `${pre}${file}${post.startsWith('/') ? '"' : post}` : m;
-    });
+    return html
+      .replace(/((?:href|src)=")(\/[a-z0-9][a-z0-9\-/]*)("|\/")/gi, (m, pre, addr, post) => {
+        const clean = addr.replace(/\/+$/, '') || '/';
+        const file = fileOf.get(clean);
+        return file ? `${pre}${file}${post.startsWith('/') ? '"' : post}` : m;
+      })
+      // Where a sign-in or sign-out button sends the visitor.
+      .replace(/(data-luna-auth-after=")(\/[a-z0-9\-/]*)"/gi, (m, pre, addr) => {
+        const file = fileOf.get(addr.replace(/\/+$/, '') || '/');
+        return file ? `${pre}${file}"` : m;
+      })
+      .replace(/(<script\b[^>]*\bdata-luna-auth-config\b[^>]*>)([\s\S]*?)(<\/script>)/gi, (m, open, json, close) => {
+        // Where the sign-in runtime sends visitors: the file of that address.
+        try {
+          const cfg = JSON.parse(json);
+          const r = cfg && cfg.page && cfg.page.redirect;
+          const file = typeof r === 'string' ? fileOf.get(r.split('?')[0].replace(/\/+$/, '') || '/') : undefined;
+          if (!file) return m;
+          cfg.page.redirect = file + (r.includes('?') ? r.slice(r.indexOf('?')) : '');
+          return open + JSON.stringify(cfg).replace(/</g, '\\u003c') + close;
+        } catch {
+          return m;
+        }
+      });
   }
 
   const cssBlocks: string[] = [];
@@ -86,7 +113,14 @@ export function buildGhPagesZip(store: SiteStore, opts: GhPagesOptions = {}): Ui
     const layout = layoutOf(rec.layout_id);
     addCss(layout?.published?.css);
     addCss(rec.published!.css);
-    const body = internalLinks(fixDarkreaderSrc(compose(layout?.published?.html, rec.published!.html || '')));
+    // Only for signed-in visitors: the body stays in Luna (see above).
+    const own = rec.published!.html || '';
+    const pageBody = accessOf(store, rec) === 'users' ? gate(rec.slug!.replace(/\/+$/, '') || '/', own) : own;
+    let body = internalLinks(fixDarkreaderSrc(compose(layout?.published?.html, pageBody)));
+    if (hasAuth(body)) {
+      body += '\n<script src="luna-auth.js" defer></script>';
+      files['luna-auth.js'] = enc.encode(authRuntime());
+    }
     const title = esc(String(rec.values?.['seo.title'] || rec.name));
     const description = rec.values?.['seo.description'] ? `<meta name="description" content="${esc(String(rec.values['seo.description']))}">\n` : '';
     const html =

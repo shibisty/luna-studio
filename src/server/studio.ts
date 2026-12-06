@@ -8,6 +8,7 @@ import { ContentStore, contentApi } from './contentStore';
 import { FormsStore, formsApi } from './formsStore';
 import { normalizeDashboard, Remote } from './remote';
 import { SiteStore } from './siteStore';
+import { DEFAULT_MCP_PORT, readMcpRun, readMcpRuns, sitePort } from './mcpPort';
 
 export interface StudioOptions {
   /** The site's folder (created when missing). */
@@ -22,18 +23,36 @@ export interface StudioOptions {
   saveDelay?: number;
   /**
    * Connect the editor to Luna Studio's MCP server (`lunastudio mcp`):
-   * `true` for its default port (GJS_MCP_PORT or 8765), or the port, and
-   * the server's token (GJS_MCP_TOKEN) if it has one.
+   * `true` for the site's own port (the one `lunastudio mcp` of this site
+   * listens on, see mcpPort.ts), or a fixed port, and the server's token
+   * (GJS_MCP_TOKEN) if it has one.
    */
   mcp?: boolean | { port?: number; token?: string } | null;
 }
 
-/** The editor's MCP settings for the page, or null. */
-export function mcpConfig(o: StudioOptions['mcp']): { url: string; token: string } | null {
+/**
+ * The editor's MCP settings for the page, or null: a fixed port (the
+ * option, GJS_MCP_PORT), else the site's own port, else 8765.
+ */
+export function mcpConfig(o: StudioOptions['mcp'], site?: string | null): { url: string; token: string } | null {
   if (!o) return null;
   const c = o === true ? {} : o;
-  const port = c.port || Number(process.env.GJS_MCP_PORT) || 8765;
+  const port = c.port || Number(process.env.GJS_MCP_PORT) || (site ? sitePort(site) : DEFAULT_MCP_PORT);
   return { url: `ws://127.0.0.1:${port}`, token: c.token ?? process.env.GJS_MCP_TOKEN ?? '' };
+}
+
+/** The MCP server to connect to now: the one running for this site (`.studio/mcp.json`), else mcpConfig's. */
+export function currentMcp(o: StudioOptions['mcp'], site: string): { url: string; token: string } | null {
+  const base = mcpConfig(o, site);
+  if (!base) return null;
+  const run = readMcpRun(site);
+  return run ? { url: `ws://127.0.0.1:${run.port}`, token: run.token || base.token } : base;
+}
+
+/** The site's running MCP servers (their ports), oldest first; the last one has the editor. */
+export function mcpServers(o: StudioOptions['mcp'], site: string): Array<{ port: number; pid: number; url: string; started: number | null }> {
+  if (!o) return [];
+  return readMcpRuns(site).map((r) => ({ port: r.port, pid: r.pid, url: `ws://127.0.0.1:${r.port}`, started: r.started ?? null }));
 }
 
 export const DEFAULT_DASHBOARD = 'https://dashboard.shibisty.com';
@@ -61,7 +80,6 @@ export function createStudio(opts: StudioOptions): Studio {
   const dashboard = opts.dashboard ? normalizeDashboard(opts.dashboard) : DEFAULT_DASHBOARD;
   const doFetch = opts.fetch || globalThis.fetch.bind(globalThis);
   const ready = store.load();
-  const mcp = mcpConfig(opts.mcp);
 
   const origin = (req: Req): string => `http://${req.headers.host}`;
 
@@ -82,9 +100,12 @@ export function createStudio(opts: StudioOptions): Studio {
         dashboard,
         accounts,
         current: cur?.url || null,
-        mcp,
+        mcp: currentMcp(opts.mcp, store.dir),
+        mcpServers: mcpServers(opts.mcp, store.dir),
       });
     }
+    // The editor asks before every (re)connect: the newest MCP server of this site.
+    if (p === '/studio/api/mcp' && method === 'GET') return json(res, 200, { mcp: currentMcp(opts.mcp, store.dir), servers: mcpServers(opts.mcp, store.dir) });
     if (p === '/studio/api/sign-in' && method === 'POST') {
       const b = (await readJson(req)) || {};
       const location = await remote.begin(b.url || dashboard, origin(req), typeof b.back === 'string' && b.back.startsWith('/') ? b.back : '/');

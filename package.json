@@ -26,7 +26,8 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "npm run bundle && npm run build:editor && npm run build:app && npm run build:server",
+    "build": "npm run bundle && npm run build:runtime && npm run build:editor && npm run build:app && npm run build:server",
+    "build:runtime": "vite build --config vite.runtime.config.ts",
     "build:editor": "vite build --config vite.editor.config.ts",
     "build:app": "vite build",
     "build:server": "vite build --config vite.server.config.ts",
@@ -34,9 +35,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "sync:dashboard": "node scripts/sync-dashboard.mjs",
-    "prepublishOnly": "npm run typecheck && npm test && npm run build",
+    "sync:pages": "node scripts/sync-pages.mjs",
+    "prepublishOnly": "npm run build:runtime && npm run typecheck && npm test && npm run build",
     "bundle": "node scripts/bundle.mjs",
-    "predev": "node scripts/bundle.mjs"
+    "predev": "node scripts/bundle.mjs && vite build --config vite.runtime.config.ts",
+    "pretest": "vite build --config vite.runtime.config.ts --logLevel warn"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

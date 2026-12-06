@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readArchive } from 'grapesjs-site-pages/archive';
+import { unzipSync, strFromU8 } from 'fflate';
 import { createStudio, type Studio } from '../src/server/studio';
 
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -235,6 +236,48 @@ describe('the editor contract over a folder', () => {
     expect(html).toContain('<main><p>x</p></main>');
     expect(html).toContain('main{a:b}');
     expect(r.headers.get('content-security-policy')).toContain('sandbox');
+  });
+
+  it('previews and exports sign-in pages: the runtime, gates in place of bodies for signed-in visitors only', async () => {
+    const cfg = (page?: object) =>
+      `<script type="application/json" data-luna-auth-config>${JSON.stringify({ auth: 'https://auth.example.com', pages: 'https://pages.example.com', key: 'pk_live_x', ...(page ? { page } : {}) })}</script>`;
+    await call('PUT', `/studio/local/editor/layouts/${ID(1)}`, { name: 'Main' });
+    await call('POST', `/studio/local/editor/layouts/${ID(1)}/publish`, {
+      html: `<header><button data-luna-auth="signin" data-luna-auth-after="/account">Sign in</button></header><main><page-slot></page-slot></main>${cfg()}`,
+      css: '',
+    });
+    const pages: Array<[number, string, string, Record<string, unknown>, string, number?]> = [
+      [2, 'Home', '/', {}, '<p>Welcome</p>'],
+      [3, 'Account', '/account', { access: 'users', 'access.redirect': '/login' }, `<h1>Secret plan</h1>${cfg({ access: 'users', redirect: '/login' })}`],
+      [4, 'Settings', '/account/settings', {}, '<p>Secret settings</p>', 3],
+      [5, 'Sign in', '/login', { access: 'guests' }, `<p>Sign in here</p>${cfg({ access: 'guests', redirect: '/account' })}`],
+    ];
+    for (const [n, name, slug, values, html, parent] of pages) {
+      await call('PUT', `/studio/local/editor/pages/${ID(n)}`, { name, slug, layout_id: ID(1), values, parent_id: parent ? ID(parent) : null });
+      expect((await call('POST', `/studio/local/editor/pages/${ID(n)}/publish`, { html, css: '' })).status).toBe(200);
+    }
+    // The preview shows everything, with the runtime (its preview switch).
+    const pv = await (await fetch(`${base}/studio/preview/${ID(3)}`)).text();
+    expect(pv).toContain('<h1>Secret plan</h1>');
+    expect(pv).toContain('<script src="/runtime/luna-auth.js" defer></script>');
+
+    const r = await fetch(`${base}/studio/api/export-pages.zip`, { headers: H });
+    expect(r.status).toBe(200);
+    const files = unzipSync(new Uint8Array(await r.arrayBuffer()));
+    const f = (n: string) => strFromU8(files[n]);
+    expect(Object.keys(files).sort()).toEqual(['account-settings.html', 'account.html', 'index.html', 'login.html', 'luna-auth.js', 'style.css']);
+    expect(f('luna-auth.js')).toContain('luna-auth');
+    // Only for signed-in visitors (also by the parent): the gate and the settings, never the body.
+    expect(f('account.html')).toContain('<div data-luna-auth-gate="/account"></div>');
+    expect(f('account.html')).not.toContain('Secret plan');
+    expect(f('account.html')).toContain('"redirect":"login.html"');
+    expect(f('account-settings.html')).toContain('<div data-luna-auth-gate="/account/settings"></div>');
+    expect(f('account-settings.html')).not.toContain('Secret settings');
+    // Others whole; links of the buttons and the redirects go to the files.
+    expect(f('login.html')).toContain('<p>Sign in here</p>');
+    expect(f('login.html')).toContain('"redirect":"account.html"');
+    expect(f('index.html')).toContain('data-luna-auth-after="account.html"');
+    expect(f('index.html')).toContain('<script src="luna-auth.js" defer></script>');
   });
 
   it('replaces the folder designs with an archive (a pull), entries stay', async () => {

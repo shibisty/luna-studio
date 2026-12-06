@@ -11,6 +11,7 @@
  * stdout belongs to the MCP protocol: log only to stderr.
  */
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -25,6 +26,10 @@ export interface McpOptions {
   origins?: string[];
   /** How long to wait for the editor's answer, ms (default `GJS_MCP_TIMEOUT_MS` or 20000). */
   timeoutMs?: number;
+  /** When `port` is taken, try this many following ports, the last try being any free port (default 0: fail). */
+  tryNext?: number;
+  /** The site folder the server is for (in the hints). */
+  site?: string;
   /** Logger (default: stderr). */
   log?: (...a: unknown[]) => void;
 }
@@ -168,12 +173,17 @@ export function createMcp(opts: McpOptions = {}): Mcp {
 
   let actualPort = port;
   const hint = () =>
-    `Start the studio (\`npm start\` in a lunastudio project, or \`lunastudio start <folder> --mcp${actualPort !== DEFAULT_PORT ? ` --mcp-port ${actualPort}` : ''}\`) and open it in the browser; the editor connects to ws://${HOST}:${actualPort}.`;
+    opts.site
+      ? `Start the studio of this site (\`npm start\` in its project, or \`lunastudio start ${JSON.stringify(opts.site)} --mcp\`) and keep it open in the browser; it finds this server (ws://${HOST}:${actualPort}) by the site folder.`
+      : `Start the studio (\`npm start\` in a lunastudio project, or \`lunastudio start <folder> --mcp${actualPort !== DEFAULT_PORT ? ` --mcp-port ${actualPort}` : ''}\`) and open it in the browser; the editor connects to ws://${HOST}:${actualPort}.`;
   const bridge = new Bridge(timeoutMs, log, hint);
 
+  const http = createServer((_req, res) => {
+    res.writeHead(426, { 'Content-Type': 'text/plain' });
+    res.end('Luna Studio MCP: WebSocket only\n');
+  });
   const wss = new WebSocketServer({
-    host: HOST,
-    port,
+    server: http,
     maxPayload: 64 * 1024 * 1024,
     verifyClient: ({ origin, req }, cb) => {
       if (!originAllowed(origins, origin)) {
@@ -184,17 +194,34 @@ export function createMcp(opts: McpOptions = {}): Mcp {
       cb(true);
     },
   });
+  // The http server's errors are handled below; ws only repeats them.
+  wss.on('error', () => undefined);
   wss.on('connection', (ws) => bridge.attach(ws));
   const listening = new Promise<number>((resolve, reject) => {
-    wss.once('listening', () => {
-      actualPort = (wss.address() as AddressInfo).port;
-      log(`listening on ws://${HOST}:${actualPort}`);
+    let p = port;
+    let left = Math.max(0, opts.tryNext ?? 0);
+    const onListening = () => {
+      http.off('error', onError);
+      actualPort = (http.address() as AddressInfo).port;
+      log(`listening on ws://${HOST}:${actualPort}${actualPort !== port ? ` (${port} is taken)` : ''}`);
       resolve(actualPort);
-    });
-    wss.once('error', (e: NodeJS.ErrnoException) => {
-      log(`WebSocket server error: ${e.message}` + (e.code === 'EADDRINUSE' ? ` (port ${port} is taken: set GJS_MCP_PORT, and --mcp-port in the studio)` : ''));
+    };
+    const onError = (e: NodeJS.ErrnoException) => {
+      http.off('listening', onListening);
+      if (e.code === 'EADDRINUSE' && left > 0) {
+        left--;
+        p = left === 0 ? 0 : p + 1;
+        return attempt();
+      }
+      log(`WebSocket server error: ${e.message}` + (e.code === 'EADDRINUSE' ? ` (port ${p} is taken: set GJS_MCP_PORT, and --mcp-port in the studio)` : ''));
       reject(e);
-    });
+    };
+    const attempt = () => {
+      http.once('error', onError);
+      http.once('listening', onListening);
+      http.listen(p, HOST);
+    };
+    attempt();
   });
   listening.catch(() => undefined);
 
@@ -234,9 +261,10 @@ export function createMcp(opts: McpOptions = {}): Mcp {
     'editor_status',
     { description: 'Is a Luna editor connected? The open record, the site, the selection, the device. Call this first.' },
     async () => {
-      if (!bridge.connected) return text({ connected: false, hint: hint() });
+      const mcp = { port: actualPort, url: `ws://${HOST}:${actualPort}`, ...(opts.site ? { site: opts.site } : {}) };
+      if (!bridge.connected) return text({ connected: false, mcp, hint: hint() });
       try {
-        return text({ connected: true, page: bridge.hello, ...(await bridge.call('info')) });
+        return text({ connected: true, mcp, page: bridge.hello, ...(await bridge.call('info')) });
       } catch (e) {
         return failure(e);
       }
@@ -329,6 +357,7 @@ export function createMcp(opts: McpOptions = {}): Mcp {
       await server.close().catch(() => undefined);
       for (const c of wss.clients) c.terminate();
       await new Promise<void>((r) => wss.close(() => r()));
+      if (http.listening) await new Promise<void>((r) => http.close(() => r()));
     },
   };
 }

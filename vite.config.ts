@@ -6,7 +6,7 @@ const mcpEnv = (v?: string) => (!v || v === '0' ? null : /^\d+$/.test(v) && v !=
 /**
  * `npm run dev`: the studio with hot reload, the API in the dev server.
  * `npm run build:app`: the app into dist/app (the CLI serves it).
- * The site folder in dev: STUDIO_DIR (default ./site); STUDIO_MCP=1 (or a port) connects the editor to luna-studio-mcp.
+ * The site folder in dev: STUDIO_DIR (default ./site); STUDIO_MCP=1 (the site's own port) or a port connects the editor to luna-studio-mcp.
  */
 export default defineConfig(({ command }) => ({
   publicDir: 'public',

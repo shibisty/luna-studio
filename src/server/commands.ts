@@ -10,6 +10,7 @@ import path from 'node:path';
 import { readArchive } from 'grapesjs-site-pages/archive';
 import { SiteStore } from './siteStore';
 import { mcpConfig, type StudioOptions } from './studio';
+import { readMcpRuns } from './mcpPort';
 import { createProject, findProject, siteDir, type Project, CONFIG_FILE } from './project';
 
 declare const __STUDIO_VERSION__: string;
@@ -48,7 +49,7 @@ then runs npm install.
 Options
   --title <text>       the site's name (default: <name>)
   --port <n>           the studio's port (default 5174)
-  --mcp-port <n>       Claude's MCP port (default 8765); give each project its own to run them together
+  --mcp-port <n>       a fixed MCP port (default: none, each site folder has its own)
   --no-install         do not run npm install
   --git                git init and a first commit
   --from <spec>        the luna-studio dependency (default ^${VERSION}; a .tgz path or a git URL works too)
@@ -65,7 +66,7 @@ Options
   --dashboard <url>   the Luna dashboard to sign in to (default https://dashboard.shibisty.com)
   --open              open the browser
   --mcp               connect the editor to Claude's MCP server (lunastudio mcp)
-  --mcp-port <n>      its port (default 8765); implies --mcp
+  --mcp-port <n>      a fixed port (default: the site's own); implies --mcp
   --no-mcp            not even when ${CONFIG_FILE} says so
 `,
   mcp: `lunastudio mcp [options]
@@ -75,8 +76,14 @@ The MCP server on stdio, for Claude Code or Claude Desktop to start:
 (a project made by lunastudio new has it in .mcp.json). The editor of
 \`lunastudio start --mcp\` connects to it over ws://127.0.0.1:<port>.
 
+Every site folder has its own port (20000-29999, from its path), so each
+project can have its own Claude chat. When the port is taken (a second chat
+on the same project) the server takes the next free one; it writes the port
+to <site>/.studio/mcp.json and the open editor moves to the newest server.
+
 Options
-  --port <n>     the WebSocket port (default: the project's, GJS_MCP_PORT or 8765)
+  --site <dir>   the site folder (default: the project's, or ./site)
+  --port <n>     a fixed WebSocket port (default: the project's, GJS_MCP_PORT, or the site's own)
   --token <t>    a token the editor must send (default: the project's or GJS_MCP_TOKEN)
 `,
   export: `lunastudio export [file.zip] [--site <folder>]
@@ -176,8 +183,9 @@ async function cmdStart(argv: string[], project: Project | null): Promise<void> 
   });
   await fs.mkdir(path.dirname(serverFile(dir)), { recursive: true });
   await fs.writeFile(serverFile(dir), JSON.stringify({ pid: process.pid, url: s.url }) + '\n');
-  const m = mcpConfig(mcp);
-  out(`luna-studio ${VERSION}\n  site    ${dir}\n  editor  ${s.url}\n${m ? `  mcp     ${m.url}\n` : ''}`);
+  const m = mcpConfig(mcp, dir);
+  out(`luna-studio ${VERSION}\n  site    ${dir}\n  editor  ${s.url}\n${m ? `  mcp     ${m.url}${typeof mcp === 'object' && mcp?.port ? '' : ' (this site\'s port)'}\n` : ''}`);
+  if (m) watchMcp(dir);
   // Vite's preview server exits on SIGTERM by itself: forget the server file on any exit.
   process.on('exit', () => rmSync(serverFile(dir), { force: true }));
   let stopping = false;
@@ -191,15 +199,39 @@ async function cmdStart(argv: string[], project: Project | null): Promise<void> 
   process.on('SIGHUP', stop);
 }
 
+/** What MCP servers (Claude chats) of the site are open: printed now and on every change. */
+export function describeMcp(runs: Array<{ port: number; pid: number }>): string {
+  if (!runs.length) return 'no Claude chat yet: run `claude` in the project (lunastudio mcp)';
+  const ports = runs.map((r, i) => `${r.port}${i === runs.length - 1 && runs.length > 1 ? ' (the editor)' : ''}`);
+  return `open port${runs.length > 1 ? 's' : ''} ${ports.join(', ')} (${runs.length} Claude chat${runs.length > 1 ? 's' : ''})`;
+}
+
+function watchMcp(site: string): void {
+  let last = '';
+  const show = () => {
+    const runs = readMcpRuns(site);
+    const key = runs.map((r) => `${r.pid}:${r.port}`).join(',');
+    if (key === last) return;
+    last = key;
+    const t = new Date().toTimeString().slice(0, 8);
+    out(`  mcp     ${describeMcp(runs)}  [${t}]\n`);
+  };
+  show();
+  setInterval(show, 2000).unref();
+}
+
 async function cmdMcp(argv: string[], project: Project | null): Promise<void> {
-  const { opts } = parseArgs(argv, ['port', 'token'], []);
+  const { opts } = parseArgs(argv, ['port', 'token', 'site'], []);
   if (opts.help) return void process.stderr.write(COMMAND_HELP.mcp);
   const pm = project?.config.mcp;
   const fromProject = typeof pm === 'object' && pm ? pm : {};
+  // The site this chat works on: its port and .studio/mcp.json, for the studio to find this server.
+  const site = typeof opts.site === 'string' ? path.resolve(opts.site) : project ? siteDir(project) : existsSync(path.resolve('site')) ? path.resolve('site') : null;
   const { serveMcp } = await import('../mcp/stdio');
   await serveMcp({
     port: portOf(opts.port, 'port') ?? fromProject.port ?? undefined,
     token: (opts.token as string) ?? fromProject.token ?? undefined,
+    site,
   });
 }
 

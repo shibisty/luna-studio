@@ -4,3 +4,6 @@ dist/
 /site/
 # generated from node_modules by npm run bundle
 /public/editor/
+# built from src/runtime by npm run build:runtime
+/public/runtime/
+**/.studio/mcp.json
