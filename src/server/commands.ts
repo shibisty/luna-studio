@@ -10,7 +10,7 @@ import path from 'node:path';
 import { readArchive } from 'grapesjs-site-pages/archive';
 import { SiteStore } from './siteStore';
 import { mcpConfig, type StudioOptions } from './studio';
-import { readMcpRuns } from './mcpPort';
+import { listMcpRuns, projectLabel, projectPort, sameProject, type McpProject, type McpRun } from './mcpPort';
 import { createProject, findProject, siteDir, type Project, CONFIG_FILE } from './project';
 
 declare const __STUDIO_VERSION__: string;
@@ -66,7 +66,7 @@ Options
   --dashboard <url>   the Luna dashboard to sign in to (default https://dashboard.shibisty.com)
   --open              open the browser
   --mcp               connect the editor to Claude's MCP server (lunastudio mcp)
-  --mcp-port <n>      a fixed port (default: the site's own); implies --mcp
+  --mcp-port <n>      a fixed port for every project (default: each its own); implies --mcp
   --no-mcp            not even when ${CONFIG_FILE} says so
 `,
   mcp: `lunastudio mcp [options]
@@ -76,12 +76,19 @@ The MCP server on stdio, for Claude Code or Claude Desktop to start:
 (a project made by lunastudio new has it in .mcp.json). The editor of
 \`lunastudio start --mcp\` connects to it over ws://127.0.0.1:<port>.
 
-Every site folder has its own port (20000-29999, from its path), so each
-project can have its own Claude chat. When the port is taken (a second chat
-on the same project) the server takes the next free one; it writes the port
-to <site>/.studio/mcp.json and the open editor moves to the newest server.
+Every project of the studio has its own port (20000-29999): the local site
+folder (from its path) and each application of the dashboard (from its
+id), so each can have its own Claude chat:
+  lunastudio mcp                 the site folder (the project's, or ./site)
+  lunastudio mcp --app GMV       an application, by name or id
+When the port is taken (a second chat on the same project) the server takes
+the next free one. Servers register in ~/.luna-studio/mcp; the studio shows
+them and its editor connects to the newest one of the project it shows.
 
 Options
+  --app <name|id>    an application of the dashboard signed in to (or mcp.app
+                     in ${CONFIG_FILE}, LUNA_STUDIO_APP)
+  --dashboard <url>  its dashboard (default: the one the studio uses now)
   --site <dir>   the site folder (default: the project's, or ./site)
   --port <n>     a fixed WebSocket port (default: the project's, GJS_MCP_PORT, or the site's own)
   --token <t>    a token the editor must send (default: the project's or GJS_MCP_TOKEN)
@@ -184,8 +191,8 @@ async function cmdStart(argv: string[], project: Project | null): Promise<void> 
   await fs.mkdir(path.dirname(serverFile(dir)), { recursive: true });
   await fs.writeFile(serverFile(dir), JSON.stringify({ pid: process.pid, url: s.url }) + '\n');
   const m = mcpConfig(mcp, dir);
-  out(`luna-studio ${VERSION}\n  site    ${dir}\n  editor  ${s.url}\n${m ? `  mcp     ${m.url}${typeof mcp === 'object' && mcp?.port ? '' : ' (this site\'s port)'}\n` : ''}`);
-  if (m) watchMcp(dir);
+  out(`luna-studio ${VERSION}\n  site    ${dir}\n  editor  ${s.url}\n`);
+  if (m) void showMcp(dir, typeof mcp === 'object' && mcp?.port ? m.url : null);
   // Vite's preview server exits on SIGTERM by itself: forget the server file on any exit.
   process.on('exit', () => rmSync(serverFile(dir), { force: true }));
   let stopping = false;
@@ -199,39 +206,94 @@ async function cmdStart(argv: string[], project: Project | null): Promise<void> 
   process.on('SIGHUP', stop);
 }
 
-/** What MCP servers (Claude chats) of the site are open: printed now and on every change. */
-export function describeMcp(runs: Array<{ port: number; pid: number }>): string {
-  if (!runs.length) return 'no Claude chat yet: run `claude` in the project (lunastudio mcp)';
-  const ports = runs.map((r, i) => `${r.port}${i === runs.length - 1 && runs.length > 1 ? ' (the editor)' : ''}`);
-  return `open port${runs.length > 1 ? 's' : ''} ${ports.join(', ')} (${runs.length} Claude chat${runs.length > 1 ? 's' : ''})`;
+/** The open MCP servers (Claude chats) of every project, newest of a project marked when it has several. */
+export function describeMcp(runs: McpRun[]): string {
+  if (!runs.length) return 'no Claude chat is open (lunastudio mcp in a project, --app <name> for an application)';
+  const lines = runs.map((r, i) => {
+    const same = runs.filter((x) => (r.project && x.project ? sameProject(x.project, r.project) : x === r));
+    const editor = same.length > 1 && same[same.length - 1] === r ? '  (the editor)' : '';
+    return `            ${r.port}  ${r.project ? projectLabel(r.project) : 'no project'}${editor}`;
+  });
+  return `Claude chat${runs.length > 1 ? 's' : ''} open:\n${lines.join('\n')}`;
 }
 
-function watchMcp(site: string): void {
-  let last = '';
-  const show = () => {
-    const runs = readMcpRuns(site);
+/** The ports of the studio's projects (the site folder, the applications of the dashboard signed in to), then the open servers on every change. */
+async function showMcp(site: string, fixed: string | null): Promise<void> {
+  const rows: Array<[number | string, string]> = [];
+  if (fixed) rows.push([fixed, 'every project (a fixed port)']);
+  else {
+    rows.push([projectPort({ kind: 'site', site }), projectLabel({ kind: 'site', site })]);
+    try {
+      const { Remote } = await import('./remote');
+      const remote = new Remote();
+      const acc = await remote.account();
+      if (acc) {
+        const r = await Promise.race([
+          remote.call<{ items?: Array<{ id: string; name: string }> }>('/studio/v1/apps', acc.url),
+          new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 8000).unref()),
+        ]);
+        for (const a of r.items || []) {
+          const p: McpProject = { kind: 'app', url: acc.url, app: a.id, name: a.name };
+          rows.push([projectPort(p), projectLabel(p)]);
+        }
+      }
+    } catch {
+      /* not signed in, offline: the folder alone */
+    }
+  }
+  out(`  mcp     a port per project (for Claude: lunastudio mcp, --app <name> for an application)\n${rows.map(([port, label]) => `            ${port}  ${label}\n`).join('')}`);
+  let last: string | null = null;
+  const tick = () => {
+    const runs = listMcpRuns();
     const key = runs.map((r) => `${r.pid}:${r.port}`).join(',');
     if (key === last) return;
     last = key;
-    const t = new Date().toTimeString().slice(0, 8);
-    out(`  mcp     ${describeMcp(runs)}  [${t}]\n`);
+    out(`  mcp     [${new Date().toTimeString().slice(0, 8)}] ${describeMcp(runs)}\n`);
   };
-  show();
-  setInterval(show, 2000).unref();
+  tick();
+  setInterval(tick, 2000).unref();
+}
+
+/** An application of the dashboard by id or name; what was given when the dashboard cannot be asked. */
+async function appProject(given: string, dashboard?: string): Promise<McpProject> {
+  const { Remote, normalizeDashboard } = await import('./remote');
+  const remote = new Remote();
+  const url = dashboard ? normalizeDashboard(dashboard) : (await remote.account())?.url;
+  let items: Array<{ id: string; name: string }>;
+  try {
+    const r = await Promise.race([
+      remote.call<{ items?: Array<{ id: string; name: string }> }>('/studio/v1/apps', url),
+      new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 8000).unref()),
+    ]);
+    items = r.items || [];
+  } catch (e) {
+    process.stderr.write(`[luna-studio-mcp] cannot list the applications (${(e as Error).message}): "${given}" is taken as it is\n`);
+    return { kind: 'app', ...(url ? { url } : {}), app: given, name: given };
+  }
+  const low = given.toLowerCase();
+  const a = items.find((x) => x.id === given) || items.find((x) => String(x.name).toLowerCase() === low);
+  if (!a) throw new Error(`no application "${given}" at ${url}; there are: ${items.map((x) => x.name).join(', ') || 'none'}`);
+  return { kind: 'app', url, app: a.id, name: a.name };
 }
 
 async function cmdMcp(argv: string[], project: Project | null): Promise<void> {
-  const { opts } = parseArgs(argv, ['port', 'token', 'site'], []);
+  const { opts } = parseArgs(argv, ['port', 'token', 'site', 'app', 'dashboard'], []);
   if (opts.help) return void process.stderr.write(COMMAND_HELP.mcp);
   const pm = project?.config.mcp;
   const fromProject = typeof pm === 'object' && pm ? pm : {};
-  // The site this chat works on: its port and .studio/mcp.json, for the studio to find this server.
-  const site = typeof opts.site === 'string' ? path.resolve(opts.site) : project ? siteDir(project) : existsSync(path.resolve('site')) ? path.resolve('site') : null;
+  // The project this chat works on: an application of the dashboard, or the site folder.
+  const app = (opts.app as string) ?? fromProject.app ?? process.env.LUNA_STUDIO_APP;
+  let target: McpProject | null;
+  if (app) target = await appProject(String(app), (opts.dashboard as string) ?? project?.config.dashboard);
+  else {
+    const site = typeof opts.site === 'string' ? path.resolve(opts.site) : project ? siteDir(project) : existsSync(path.resolve('site')) ? path.resolve('site') : null;
+    target = site ? { kind: 'site', site } : null;
+  }
   const { serveMcp } = await import('../mcp/stdio');
   await serveMcp({
     port: portOf(opts.port, 'port') ?? fromProject.port ?? undefined,
     token: (opts.token as string) ?? fromProject.token ?? undefined,
-    site,
+    project: target,
   });
 }
 

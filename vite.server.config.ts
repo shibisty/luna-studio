@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 
 const pkg = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8'));
 
-/** dist/server: the CLI, the API and the MCP server for Node; vite and the MCP SDK stay dependencies, the archive format is bundled. */
+/** dist/server: the CLI, the API and the MCP server for Node; vite, the MCP SDK, ws and zod stay dependencies; the archive format and grapesjs-forms' validation are bundled (devDependencies are not installed with the package). */
 export default defineConfig({
   define: { __STUDIO_VERSION__: JSON.stringify(pkg.version) },
   build: {
@@ -23,5 +23,5 @@ export default defineConfig({
       external: ['vite', /^@modelcontextprotocol\/sdk/, 'ws', 'zod', /^node:/],
     },
   },
-  ssr: { noExternal: ['grapesjs-site-pages', 'fflate'] },
+  ssr: { noExternal: ['grapesjs-site-pages', 'grapesjs-forms', 'fflate'] },
 });

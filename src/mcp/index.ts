@@ -15,6 +15,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { projectLabel, type McpProject } from '../server/mcpPort';
 import { z } from 'zod';
 
 export interface McpOptions {
@@ -28,8 +29,8 @@ export interface McpOptions {
   timeoutMs?: number;
   /** When `port` is taken, try this many following ports, the last try being any free port (default 0: fail). */
   tryNext?: number;
-  /** The site folder the server is for (in the hints). */
-  site?: string;
+  /** The project the server is for: the local site folder or a dashboard's application (in the hints and editor_status). */
+  project?: McpProject;
   /** Logger (default: stderr). */
   log?: (...a: unknown[]) => void;
 }
@@ -44,7 +45,7 @@ const VERSION = typeof __STUDIO_VERSION__ === 'string' ? __STUDIO_VERSION__ : '0
 /** What Claude is told about the editor and how to work in it. */
 export const INSTRUCTIONS = `Tools of a running Luna Studio editor (GrapesJS with Luna's plugins). Changes appear in the user's editor at once and autosave; undo works.
 
-Start with editor_status. If it is not connected, ask the user to start the studio (\`npm start\` in a project made by \`lunastudio new\`, otherwise \`lunastudio start <folder> --mcp\`) and keep it open in the browser.
+Start with editor_status: it says which project (the local site folder or a dashboard's application) this server is for. If it is not connected, give the user its hint (start the studio, choose that project in it, keep the tab open).
 
 A Luna site is a set of records, each a GrapesJS project of its own, and the editor shows one at a time (list_records, open_record):
 - site: the global CSS of the whole site (variables, typography, buttons, utilities). Put shared styles here.
@@ -172,10 +173,13 @@ export function createMcp(opts: McpOptions = {}): Mcp {
   const log = opts.log ?? ((...a: unknown[]) => console.error('[luna-studio-mcp]', ...a));
 
   let actualPort = port;
+  const p = opts.project;
   const hint = () =>
-    opts.site
-      ? `Start the studio of this site (\`npm start\` in its project, or \`lunastudio start ${JSON.stringify(opts.site)} --mcp\`) and keep it open in the browser; it finds this server (ws://${HOST}:${actualPort}) by the site folder.`
-      : `Start the studio (\`npm start\` in a lunastudio project, or \`lunastudio start <folder> --mcp${actualPort !== DEFAULT_PORT ? ` --mcp-port ${actualPort}` : ''}\`) and open it in the browser; the editor connects to ws://${HOST}:${actualPort}.`;
+    p?.kind === 'app'
+      ? `Start the studio (\`lunastudio start --mcp\`), choose the application "${p.name || p.app}" in its list and keep the tab open; it finds this server (ws://${HOST}:${actualPort}) by the application.`
+      : p
+        ? `Start the studio of this site (\`npm start\` in its project, or \`lunastudio start ${JSON.stringify(p.site)} --mcp\`), keep "Local folder" chosen and the tab open; it finds this server (ws://${HOST}:${actualPort}) by the site folder.`
+        : `Start the studio (\`npm start\` in a lunastudio project, or \`lunastudio start <folder> --mcp${actualPort !== DEFAULT_PORT ? ` --mcp-port ${actualPort}` : ''}\`) and open it in the browser; the editor connects to ws://${HOST}:${actualPort}.`;
   const bridge = new Bridge(timeoutMs, log, hint);
 
   const http = createServer((_req, res) => {
@@ -261,7 +265,7 @@ export function createMcp(opts: McpOptions = {}): Mcp {
     'editor_status',
     { description: 'Is a Luna editor connected? The open record, the site, the selection, the device. Call this first.' },
     async () => {
-      const mcp = { port: actualPort, url: `ws://${HOST}:${actualPort}`, ...(opts.site ? { site: opts.site } : {}) };
+      const mcp = { port: actualPort, url: `ws://${HOST}:${actualPort}`, ...(p ? { project: projectLabel(p) } : {}) };
       if (!bridge.connected) return text({ connected: false, mcp, hint: hint() });
       try {
         return text({ connected: true, mcp, page: bridge.hello, ...(await bridge.call('info')) });

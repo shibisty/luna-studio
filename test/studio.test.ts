@@ -22,7 +22,7 @@ const fakeDashboard: typeof fetch = async (input, init) => {
   const url = String(input);
   dashboardCalls.push({ url, init });
   const j = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ETag: '"3"' } });
-  if (url === 'https://dash.test/studio/token') {
+  if (url === 'https://dash.example.com/studio/token') {
     const b = JSON.parse(String(init?.body));
     if (b.code !== 'good-code' || !b.code_verifier) return j(400, { error: 'invalid_grant' });
     return j(200, { access_token: 'lst_secret', token_type: 'Bearer', expires_in: 3600, developer: { name: 'Alex', email: 'a@x' } });
@@ -30,16 +30,16 @@ const fakeDashboard: typeof fetch = async (input, init) => {
   if (url.includes('/editor/fonts/')) throw new TypeError('fetch failed'); // the dashboard is down
   const auth = new Headers(init?.headers as HeadersInit).get('authorization');
   if (auth !== 'Bearer lst_secret') return j(401, { error: 'unauthorized' });
-  if (url === 'https://dash.test/studio/v1/apps') return j(200, { items: [{ id: 'app1', name: 'Shop' }] });
-  if (url === 'https://dash.test/studio/revoke') return new Response(null, { status: 204 });
-  if (url.startsWith('https://dash.test/studio/v1/apps/app1/pages/api/editor/pages')) return j(200, { items: [], echo: { method: init?.method, ifMatch: new Headers(init?.headers as HeadersInit).get('if-match') } });
+  if (url === 'https://dash.example.com/studio/v1/apps') return j(200, { items: [{ id: 'app1', name: 'Shop' }] });
+  if (url === 'https://dash.example.com/studio/revoke') return new Response(null, { status: 204 });
+  if (url.startsWith('https://dash.example.com/studio/v1/apps/app1/pages/api/editor/pages')) return j(200, { items: [], echo: { method: init?.method, ifMatch: new Headers(init?.headers as HeadersInit).get('if-match') } });
   return j(404, { error: 'not found' });
 };
 
 beforeEach(async () => {
   dir = await mkdtemp(path.join(os.tmpdir(), 'studio-'));
   dashboardCalls = [];
-  studio = createStudio({ dir: path.join(dir, 'site'), saveDelay: 0, credentials: path.join(dir, 'creds.json'), fetch: fakeDashboard, dashboard: 'https://dash.test' });
+  studio = createStudio({ dir: path.join(dir, 'site'), saveDelay: 0, credentials: path.join(dir, 'creds.json'), fetch: fakeDashboard, dashboard: 'https://dash.example.com' });
   await studio.ready;
   server = createServer((req, res) => studio.handle(req, res, () => ((res.statusCode = 404), res.end('next'))));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
@@ -312,9 +312,9 @@ describe('guards', () => {
 
 describe('signing in to a dashboard', () => {
   it('runs the code flow with PKCE, keeps the token server-side and proxies with it', async () => {
-    let r = await call('POST', '/studio/api/sign-in', { url: 'dash.test' });
+    let r = await call('POST', '/studio/api/sign-in', { url: 'dash.example.com' });
     const loc = new URL(r.json.location);
-    expect(loc.origin + loc.pathname).toBe('https://dash.test/studio/authorize');
+    expect(loc.origin + loc.pathname).toBe('https://dash.example.com/studio/authorize');
     expect(loc.searchParams.get('code_challenge_method')).toBe('S256');
     expect(loc.searchParams.get('redirect_uri')).toBe(`${base}/studio/auth/callback`);
     expect(loc.searchParams.get('client_id')).toBe('luna-studio');
@@ -336,7 +336,7 @@ describe('signing in to a dashboard', () => {
     expect((await call('GET', `/studio/auth/callback?code=good-code&state=${state}`)).status).toBe(400);
 
     r = await call('GET', '/studio/api/state');
-    expect(r.json.current).toBe('https://dash.test');
+    expect(r.json.current).toBe('https://dash.example.com');
     expect(JSON.stringify(r.json)).not.toContain('lst_secret');
     expect(r.json.accounts[0].developer).toEqual({ name: 'Alex', email: 'a@x' });
     expect((await call('GET', '/studio/api/apps')).json.items).toEqual([{ id: 'app1', name: 'Shop' }]);
@@ -367,12 +367,20 @@ describe('signing in to a dashboard', () => {
   it('answers 502 when the fonts catalogues cannot be reached', async () => {
     const r = await call('GET', '/studio/fonts/google/v1/fonts');
     expect(r.status).toBe(502);
-    expect(r.json.error).toContain('https://dash.test');
+    expect(r.json.error).toContain('https://dash.example.com');
   });
 
   it('refuses plain http to a remote dashboard', async () => {
-    const r = await call('POST', '/studio/api/sign-in', { url: 'http://dash.test' });
+    const r = await call('POST', '/studio/api/sign-in', { url: 'http://dash.example.com' });
     expect(r.status).toBe(422);
+  });
+
+  it('allows plain http to a local dashboard (localhost, *.local, *.test)', async () => {
+    for (const url of ['http://dash.test', 'dash.local', 'localhost:8000']) {
+      const r = await call('POST', '/studio/api/sign-in', { url });
+      expect(r.status).toBe(200);
+      expect(new URL(r.json.location).protocol).toBe('http:');
+    }
   });
 });
 
@@ -436,8 +444,8 @@ describe('the forms over a folder (grapesjs-forms REST contract)', () => {
   });
 
   it('forwards the forms API of an application to the dashboard', async () => {
-    await writeFile(path.join(dir, 'creds.json'), JSON.stringify({ current: 'https://dash.test', accounts: [{ url: 'https://dash.test', token: 'lst_secret', developer: {} }] }));
+    await writeFile(path.join(dir, 'creds.json'), JSON.stringify({ current: 'https://dash.example.com', accounts: [{ url: 'https://dash.example.com', token: 'lst_secret', developer: {} }] }));
     await call('GET', '/studio/remote/app1/forms/forms');
-    expect(dashboardCalls.at(-1)!.url).toBe('https://dash.test/studio/v1/apps/app1/forms/api/forms');
+    expect(dashboardCalls.at(-1)!.url).toBe('https://dash.example.com/studio/v1/apps/app1/forms/api/forms');
   });
 });

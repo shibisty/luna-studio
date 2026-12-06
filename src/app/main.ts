@@ -12,6 +12,8 @@ import { loadBundle, mount, previewTarget, TUI_SCRIPTS, TUI_STYLES, localized, R
 declare const window: Window & Record<string, any>;
 
 type Target = { mode: 'local' } | { mode: 'remote'; url: string; app: string; name: string };
+/** A running MCP server (a Claude chat) of any project; `mine`: of the project this tab shows. */
+type McpServerInfo = { port: number; pid: number; url: string; project: string; mine: boolean };
 
 interface State {
   dir: string;
@@ -21,7 +23,8 @@ interface State {
   accounts: Array<{ url: string; developer: { name?: string; email?: string } }>;
   current: string | null;
   mcp: { url: string; token: string } | null;
-  mcpServers?: Array<{ port: number; pid: number; url: string }>;
+  mcpServers?: McpServerInfo[];
+  mcpPort?: number | null;
 }
 
 const UI = {
@@ -54,8 +57,9 @@ const UI = {
     mcp: 'MCP',
     mcpOn: 'Claude is connected (MCP server at %s)',
     mcpOff: 'Waiting for the MCP server at %s: start Claude Code with lunastudio mcp',
-    mcpPorts: 'Open MCP ports of this site: %s',
-    mcpNone: 'No MCP server of this site is running',
+    mcpPorts: 'Open MCP ports of this project: %s',
+    mcpNone: 'No Claude chat is open on this project (lunastudio mcp, --app <name> for an application)',
+    mcpOthers: 'Other projects: %s',
   },
   ru: {
     local: 'Локальная папка',
@@ -86,8 +90,9 @@ const UI = {
     mcp: 'MCP',
     mcpOn: 'Claude подключён (MCP-сервер %s)',
     mcpOff: 'Ждём MCP-сервер %s: запустите Claude Code с lunastudio mcp',
-    mcpPorts: 'Открытые MCP-порты этого сайта: %s',
-    mcpNone: 'MCP-серверы этого сайта не запущены',
+    mcpPorts: 'Открытые MCP-порты этого проекта: %s',
+    mcpNone: 'Для этого проекта чат Claude не открыт (lunastudio mcp, для приложения --app <имя>)',
+    mcpOthers: 'Другие проекты: %s',
   },
 };
 type UiWords = (typeof UI)['en'];
@@ -231,14 +236,17 @@ async function main(): Promise<void> {
     location.reload();
   };
   const picker = el('select', { class: 'target', 'aria-label': w.apps });
-  picker.append(el('option', { value: 'local' }, `${w.local}: ${state.dir}`));
-  const apps: Array<{ id: string; name: string }> = [];
+  // With Claude (--mcp) every project shows its own MCP port; ● when a Claude chat is open on it.
+  const mcpTag = (m?: { port: number; open: number } | null) => (state.mcp && m ? `  ·  MCP ${m.port}${m.open ? ' ●' : ''}` : '');
+  const localOpen = (state.mcpServers || []).filter((x) => x.mine).length;
+  picker.append(el('option', { value: 'local' }, `${w.local}: ${state.dir}${mcpTag(state.mcpPort ? { port: state.mcpPort, open: localOpen } : null)}`));
+  const apps: Array<{ id: string; name: string; mcp?: { port: number; open: number } }> = [];
   if (state.current) {
     const group = el('optgroup', { label: `${w.apps} · ${state.current.replace(/^https?:\/\//, '')}` });
     try {
-      const res = await api<{ items: Array<{ id: string; name: string }> }>('GET', '/studio/api/apps');
+      const res = await api<{ items: typeof apps }>('GET', '/studio/api/apps');
       apps.push(...(res.items || []));
-      apps.forEach((a) => group.append(el('option', { value: `app:${a.id}` }, a.name)));
+      apps.forEach((a) => group.append(el('option', { value: `app:${a.id}` }, `${a.name}${mcpTag(a.mcp)}`)));
       if (!apps.length) group.append(el('option', { value: '', disabled: '' }, w.noApps));
     } catch (e) {
       say(fmt(w.failed, (e as Error).message), true);
@@ -408,33 +416,40 @@ async function main(): Promise<void> {
     );
   }
 
-  // Claude's connection (luna-studio --mcp): a chip, green when the MCP server is there,
-  // with the port the editor uses and how many servers (Claude chats) the site has open.
-  type McpServer = { port: number; pid: number; url: string };
+  // Claude's connection (luna-studio --mcp): a chip, green when the MCP server is there, with
+  // the port of the project this tab shows; its tooltip lists the open servers of every project.
   const mcpChip = state.mcp ? el('span', { class: 'mcp', role: 'status', 'aria-live': 'polite' }, w.mcp) : null;
   let mcpOn = false;
   let mcpUrl = state.mcp?.url || '';
-  let mcpList: McpServer[] = state.mcpServers || [];
+  let mcpList: McpServerInfo[] = state.mcpServers || [];
+  let mcpProject = '';
   const portOfUrl = (u: string) => (u.match(/:(\d+)(?:[/?]|$)/) || [])[1] || '';
   const mcpPaint = () => {
     if (!mcpChip || !state.mcp) return;
     mcpChip.classList.toggle('on', mcpOn);
-    const extra = mcpList.length > 1 ? ` +${mcpList.length - 1}` : '';
-    mcpChip.textContent = `${w.mcp} :${portOfUrl(mcpUrl)}${extra}`;
-    const ports = mcpList.map((x) => (x.url === mcpUrl ? `${x.port} ←` : String(x.port))).join(', ');
-    mcpChip.title = [fmt(mcpOn ? w.mcpOn : w.mcpOff, mcpUrl), ports ? fmt(w.mcpPorts, ports) : w.mcpNone].join('\n');
+    const mine = mcpList.filter((x) => x.mine);
+    mcpChip.textContent = `${w.mcp} :${portOfUrl(mcpUrl)}${mine.length > 1 ? ` +${mine.length - 1}` : ''}`;
+    const others = mcpList.filter((x) => !x.mine);
+    mcpChip.title = [
+      fmt(mcpOn ? w.mcpOn : w.mcpOff, mcpUrl) + (mcpProject ? ` · ${mcpProject}` : ''),
+      mine.length ? fmt(w.mcpPorts, mine.map((x) => (x.url === mcpUrl ? `${x.port} ←` : String(x.port))).join(', ')) : w.mcpNone,
+      ...(others.length ? [fmt(w.mcpOthers, others.map((x) => `${x.port} ${x.project}`).join('; '))] : []),
+    ].join('\n');
   };
   const mcpStatus = (on: boolean, url: string) => {
     mcpOn = on;
     mcpUrl = url;
     mcpPaint();
   };
-  // Each site has its own MCP server (its Claude chat): ask the studio where it is now.
+  // Each project has its own MCP server (its Claude chat): ask the studio where this tab's is now.
+  const mcpQuery = target.mode === 'remote' ? `?app=${encodeURIComponent(target.app)}&name=${encodeURIComponent(target.name)}` : '';
   const mcpWhere = async () => {
-    const r = await fetch('/studio/api/mcp', { cache: 'no-store' });
+    const r = await fetch(`/studio/api/mcp${mcpQuery}`, { cache: 'no-store' });
     if (!r.ok) return null;
     const j = await r.json();
     mcpList = Array.isArray(j.servers) ? j.servers : [];
+    mcpProject = j.project || '';
+    if (!mcpOn && j.mcp?.url) mcpUrl = j.mcp.url;
     mcpPaint();
     return j.mcp as { url: string; token: string } | null;
   };

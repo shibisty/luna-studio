@@ -24,8 +24,12 @@ export interface ProjectConfig {
   dashboard?: string;
   /** Open the browser on `start`. */
   open?: boolean;
-  /** Claude's MCP server: `true` for the site's own port, or a fixed port and a token. Both `start` and `mcp` read it. */
-  mcp?: boolean | { port?: number; token?: string };
+  /**
+   * Claude's MCP server: `true` for each project's own port, or a fixed port
+   * and a token; `app`: `lunastudio mcp` works on this application of the
+   * dashboard (name or id) instead of the site folder. Both `start` and `mcp` read it.
+   */
+  mcp?: boolean | { port?: number; token?: string; app?: string };
 }
 
 export interface Project {

@@ -7,7 +7,7 @@ import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { currentMcp, mcpConfig } from '../src/server/studio';
-import { clearMcpRun, readMcpRun, readMcpRuns, sitePort, writeMcpRun } from '../src/server/mcpPort';
+import { appPort, listMcpRuns, projectLabel, projectPort, projectRuns, registerMcpRun, sitePort, unregisterMcpRun, type McpProject } from '../src/server/mcpPort';
 import { describeMcp } from '../src/server/commands';
 import { mcpServers } from '../src/server/studio';
 
@@ -162,38 +162,57 @@ describe('the studio side', () => {
     expect(ports.size).toBe(6);
   });
 
-  it('follows the MCP server running for the site', () => {
-    const site = mkdtempSync(path.join(os.tmpdir(), 'luna-mcp-'));
-    expect(currentMcp(true, site)!.url).toBe(`ws://127.0.0.1:${sitePort(site)}`);
-    writeMcpRun(site, { port: 23456, token: 'k', pid: process.pid });
-    expect(readMcpRun(site)).toMatchObject({ port: 23456, token: 'k', pid: process.pid });
-    expect(currentMcp(true, site)).toEqual({ url: 'ws://127.0.0.1:23456', token: 'k' });
-    expect(currentMcp(null, site)).toBeNull();
-    clearMcpRun(site, process.pid + 1); // another server's: kept
-    expect(readMcpRun(site)).not.toBeNull();
-    clearMcpRun(site);
-    expect(readMcpRun(site)).toBeNull();
-    writeMcpRun(site, { port: 23456, token: '', pid: 2 ** 22 + 12345 }); // a dead process
-    expect(currentMcp(true, site)!.url).toBe(`ws://127.0.0.1:${sitePort(site)}`);
+  it('gives every application of a dashboard its own port', () => {
+    const url = 'https://dash.example.com';
+    const gmv: McpProject = { kind: 'app', url, app: 'a1', name: 'GMV' };
+    expect(projectPort(gmv)).toBe(appPort(url, 'a1'));
+    expect(appPort(url + '/', 'a1')).toBe(appPort(url, 'a1'));
+    const ports = new Set(['a1', 'a2', 'a3', 'a4', 'a5'].map((id) => appPort(url, id)));
+    expect(ports.size).toBe(5);
+    expect(appPort('https://other.example.com', 'a1')).not.toBe(appPort(url, 'a1'));
+    expect(projectLabel(gmv)).toBe('GMV · dash.example.com');
+    expect(projectLabel({ kind: 'site', site: '/x/site' })).toBe('local folder /x/site');
   });
 
-  it('lists every open port of the site, the newest has the editor', () => {
-    const site = mkdtempSync(path.join(os.tmpdir(), 'luna-mcp-'));
-    expect(describeMcp([])).toMatch(/no Claude chat/);
-    const parent = process.ppid; // another live process: a second chat
-    writeMcpRun(site, { port: 24000, token: '', pid: parent });
-    writeMcpRun(site, { port: 2 ** 15, token: '', pid: 2 ** 22 + 12345 }); // gone: not listed
-    writeMcpRun(site, { port: 24001, token: 't', pid: process.pid });
-    expect(readMcpRuns(site).map((r) => r.port)).toEqual([24000, 24001]);
-    expect(mcpServers(true, site).map((r) => r.url)).toEqual(['ws://127.0.0.1:24000', 'ws://127.0.0.1:24001']);
-    expect(mcpServers(null, site)).toEqual([]);
-    expect(currentMcp(true, site)).toEqual({ url: 'ws://127.0.0.1:24001', token: 't' });
-    expect(describeMcp(readMcpRuns(site))).toBe('open ports 24000, 24001 (the editor) (2 Claude chats)');
-    clearMcpRun(site);
-    expect(describeMcp(readMcpRuns(site))).toBe('open port 24000 (1 Claude chat)');
-    expect(currentMcp(true, site)!.url).toBe('ws://127.0.0.1:24000');
-    clearMcpRun(site, parent);
-    expect(readMcpRuns(site)).toEqual([]);
+  it('finds the servers of each project, the newest has the editor', () => {
+    process.env.LUNA_STUDIO_MCP_DIR = mkdtempSync(path.join(os.tmpdir(), 'luna-mcp-'));
+    try {
+      const site = '/home/me/shop/site';
+      const url = 'https://dash.example.com';
+      const gmv: McpProject = { kind: 'app', url, app: 'a1', name: 'GMV' };
+      const cv: McpProject = { kind: 'app', url, app: 'a2', name: 'CVMaker' };
+      expect(currentMcp(true, site)!.url).toBe(`ws://127.0.0.1:${sitePort(site)}`);
+      expect(currentMcp(true, gmv)!.url).toBe(`ws://127.0.0.1:${appPort(url, 'a1')}`);
+      expect(describeMcp([])).toMatch(/no Claude chat is open/);
+
+      const other = process.ppid; // another live process
+      registerMcpRun({ port: 24000, token: '', pid: other, project: { kind: 'site', site }, started: 1 });
+      registerMcpRun({ port: 24100, token: 'g', pid: process.pid, project: gmv, started: 2 });
+      registerMcpRun({ port: 2 ** 15, token: '', pid: 2 ** 22 + 12345, project: cv, started: 3 }); // gone
+      expect(listMcpRuns().map((r) => r.port)).toEqual([24000, 24100]);
+      expect(projectRuns({ kind: 'site', site: site + '/' }).map((r) => r.port)).toEqual([24000]);
+      expect(currentMcp(true, site)).toEqual({ url: 'ws://127.0.0.1:24000', token: '' });
+      expect(currentMcp(true, gmv)).toEqual({ url: 'ws://127.0.0.1:24100', token: 'g' });
+      expect(currentMcp(true, cv)!.url).toBe(`ws://127.0.0.1:${appPort(url, 'a2')}`);
+      // A server started with the name only (the dashboard could not be asked) is still GMV's.
+      expect(projectRuns({ kind: 'app', url, app: 'gmv', name: 'gmv' }).map((r) => r.port)).toEqual([24100]);
+      expect(projectRuns({ kind: 'app', url: 'https://other.example.com', app: 'a1', name: 'GMV' })).toEqual([]);
+
+      const servers = mcpServers(true, gmv);
+      expect(servers.map((x) => [x.port, x.mine, x.project])).toEqual([
+        [24000, false, `local folder ${site}`],
+        [24100, true, 'GMV · dash.example.com'],
+      ]);
+      expect(mcpServers(null, gmv)).toEqual([]);
+      expect(describeMcp(listMcpRuns())).toBe(`Claude chats open:\n            24000  local folder ${site}\n            24100  GMV · dash.example.com`);
+
+      unregisterMcpRun();
+      expect(listMcpRuns().map((r) => r.port)).toEqual([24000]);
+      unregisterMcpRun(other);
+      expect(listMcpRuns()).toEqual([]);
+    } finally {
+      delete process.env.LUNA_STUDIO_MCP_DIR;
+    }
   });
 });
 

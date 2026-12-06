@@ -8,7 +8,7 @@ import { ContentStore, contentApi } from './contentStore';
 import { FormsStore, formsApi } from './formsStore';
 import { normalizeDashboard, Remote } from './remote';
 import { SiteStore } from './siteStore';
-import { DEFAULT_MCP_PORT, readMcpRun, readMcpRuns, sitePort } from './mcpPort';
+import { DEFAULT_MCP_PORT, listMcpRuns, projectLabel, projectPort, projectRuns, sameProject, type McpProject } from './mcpPort';
 
 export interface StudioOptions {
   /** The site's folder (created when missing). */
@@ -23,36 +23,61 @@ export interface StudioOptions {
   saveDelay?: number;
   /**
    * Connect the editor to Luna Studio's MCP server (`lunastudio mcp`):
-   * `true` for the site's own port (the one `lunastudio mcp` of this site
-   * listens on, see mcpPort.ts), or a fixed port, and the server's token
+   * `true` for each project's own port (the site folder's, each
+   * application's: see mcpPort.ts), or a fixed port, and the server's token
    * (GJS_MCP_TOKEN) if it has one.
    */
   mcp?: boolean | { port?: number; token?: string } | null;
 }
 
+const asProject = (p: McpProject | string | null | undefined): McpProject | null => (typeof p === 'string' ? { kind: 'site', site: p } : p || null);
+const fixedPort = (o: StudioOptions['mcp']): number => (o && o !== true && o.port) || Number(process.env.GJS_MCP_PORT) || 0;
+
 /**
  * The editor's MCP settings for the page, or null: a fixed port (the
- * option, GJS_MCP_PORT), else the site's own port, else 8765.
+ * option, GJS_MCP_PORT), else the project's own port (a site folder given
+ * as a string, or an application), else 8765.
  */
-export function mcpConfig(o: StudioOptions['mcp'], site?: string | null): { url: string; token: string } | null {
+export function mcpConfig(o: StudioOptions['mcp'], project?: McpProject | string | null): { url: string; token: string } | null {
   if (!o) return null;
   const c = o === true ? {} : o;
-  const port = c.port || Number(process.env.GJS_MCP_PORT) || (site ? sitePort(site) : DEFAULT_MCP_PORT);
+  const p = asProject(project);
+  const port = fixedPort(o) || (p ? projectPort(p) : DEFAULT_MCP_PORT);
   return { url: `ws://127.0.0.1:${port}`, token: c.token ?? process.env.GJS_MCP_TOKEN ?? '' };
 }
 
-/** The MCP server to connect to now: the one running for this site (`.studio/mcp.json`), else mcpConfig's. */
-export function currentMcp(o: StudioOptions['mcp'], site: string): { url: string; token: string } | null {
-  const base = mcpConfig(o, site);
+/** The MCP server to connect to now: the newest one running for the project, else mcpConfig's. */
+export function currentMcp(o: StudioOptions['mcp'], project: McpProject | string): { url: string; token: string } | null {
+  const base = mcpConfig(o, project);
   if (!base) return null;
-  const run = readMcpRun(site);
+  const runs = projectRuns(asProject(project)!);
+  const run = runs[runs.length - 1];
   return run ? { url: `ws://127.0.0.1:${run.port}`, token: run.token || base.token } : base;
 }
 
-/** The site's running MCP servers (their ports), oldest first; the last one has the editor. */
-export function mcpServers(o: StudioOptions['mcp'], site: string): Array<{ port: number; pid: number; url: string; started: number | null }> {
+export interface McpServerInfo {
+  port: number;
+  pid: number;
+  url: string;
+  started: number | null;
+  /** "local folder …", "GMV · dashboard…". */
+  project: string;
+  /** A server of the given project. */
+  mine: boolean;
+}
+
+/** Every running MCP server (all projects), oldest first; `mine` marks the given project's. */
+export function mcpServers(o: StudioOptions['mcp'], project?: McpProject | string | null): McpServerInfo[] {
   if (!o) return [];
-  return readMcpRuns(site).map((r) => ({ port: r.port, pid: r.pid, url: `ws://127.0.0.1:${r.port}`, started: r.started ?? null }));
+  const p = asProject(project);
+  return listMcpRuns().map((r) => ({
+    port: r.port,
+    pid: r.pid,
+    url: `ws://127.0.0.1:${r.port}`,
+    started: r.started || null,
+    project: r.project ? projectLabel(r.project) : '',
+    mine: !!p && sameProject(r.project, p),
+  }));
 }
 
 export const DEFAULT_DASHBOARD = 'https://dashboard.shibisty.com';
@@ -102,10 +127,24 @@ export function createStudio(opts: StudioOptions): Studio {
         current: cur?.url || null,
         mcp: currentMcp(opts.mcp, store.dir),
         mcpServers: mcpServers(opts.mcp, store.dir),
+        mcpPort: opts.mcp ? Number(mcpConfig(opts.mcp, store.dir)!.url.split(':').pop()) : null,
       });
     }
     // The editor asks before every (re)connect: the newest MCP server of this site.
-    if (p === '/studio/api/mcp' && method === 'GET') return json(res, 200, { mcp: currentMcp(opts.mcp, store.dir), servers: mcpServers(opts.mcp, store.dir) });
+    // The editor asks before every (re)connect: the newest MCP server of the project it shows
+    // (?app=<id>&name=<name> for an application, nothing for the site folder), and all the open ones.
+    if (p === '/studio/api/mcp' && method === 'GET') {
+      const q = queryOf(req);
+      const app = q.get('app');
+      const project: McpProject = app ? { kind: 'app', url: (await remote.account())?.url, app, name: q.get('name') || undefined } : { kind: 'site', site: store.dir };
+      const base = mcpConfig(opts.mcp, project);
+      return json(res, 200, {
+        mcp: currentMcp(opts.mcp, project),
+        port: base ? Number(base.url.split(':').pop()) : null,
+        project: projectLabel(project),
+        servers: mcpServers(opts.mcp, project),
+      });
+    }
     if (p === '/studio/api/sign-in' && method === 'POST') {
       const b = (await readJson(req)) || {};
       const location = await remote.begin(b.url || dashboard, origin(req), typeof b.back === 'string' && b.back.startsWith('/') ? b.back : '/');
@@ -134,7 +173,19 @@ export function createStudio(opts: StudioOptions): Studio {
       await remote.use(normalizeDashboard(b.url));
       return json(res, 204);
     }
-    if (p === '/studio/api/apps' && method === 'GET') return json(res, 200, await remote.call('/studio/v1/apps'));
+    if (p === '/studio/api/apps' && method === 'GET') {
+      const body = await remote.call<{ items?: Array<{ id: string; name: string }> }>('/studio/v1/apps');
+      // Each application's own MCP port, and how many Claude chats are open on it.
+      if (opts.mcp && Array.isArray(body.items)) {
+        const url = (await remote.account())?.url;
+        const runs = listMcpRuns();
+        body.items = body.items.map((a) => {
+          const pr: McpProject = { kind: 'app', url, app: a.id, name: a.name };
+          return { ...a, mcp: { port: Number(mcpConfig(opts.mcp, pr)!.url.split(':').pop()), open: runs.filter((r) => sameProject(r.project, pr)).length } };
+        });
+      }
+      return json(res, 200, body);
+    }
     if (p === '/studio/api/me' && method === 'GET') return json(res, 200, await remote.call('/studio/v1/me'));
     if (p === '/studio/api/export.zip' && method === 'GET') {
       await store.flush();

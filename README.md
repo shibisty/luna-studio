@@ -240,33 +240,48 @@ JavaScript.
 
 ### Several projects, several chats
 
-Every site folder has its own MCP port (20000–29999, worked out from the
-folder's path), so nothing needs configuring to work on several projects at
-once, each in its own Claude chat: `npm start` and `claude` in each project.
-`lunastudio mcp` writes the port it listens on to `site/.studio/mcp.json`
-(with its pid and token), the studio hands it to the editor
-(`GET /studio/api/mcp`), and the editor asks again before every reconnect
-and every 3 s. When the port is taken (a second chat on the same project,
-another program) the server takes the next free one, and the open editor
-moves to it: the newest chat of a project has the editor. When it exits,
-the editor goes back to the other one. A fixed port (`mcp.port` in
-`lunastudio.json`, `--port` / `--mcp-port`, `GJS_MCP_PORT`) still works as
-before; without a site folder the port is 8765. Keep `.studio/mcp.json` out
-of git (`lunastudio new` writes that into `.gitignore`).
+Every project of the studio has its own MCP port (20000–29999): the local
+site folder (from its path) and each application of the dashboard you are
+signed in to (from its id). So each project can have its own Claude chat,
+and nothing needs configuring:
 
-The open ports are shown in three places:
+```
+claude mcp add luna-studio -- lunastudio mcp              # the site folder (the project's, or ./site)
+claude mcp add luna-gmv    -- lunastudio mcp --app GMV    # an application, by name or id
+```
 
-- `lunastudio start` prints the site's port and then a line whenever a
-  Claude chat of the site starts or stops:
+(or `"mcp": {"app": "GMV"}` in `lunastudio.json`, or `LUNA_STUDIO_APP`). With
+`--app` the server asks the dashboard for the application's id (the
+studio's sign-in, `~/.luna-studio/credentials.json`); when it cannot, the
+name is matched against the studio's list.
+
+Each server registers in `~/.luna-studio/mcp/<pid>.json`
+(`LUNA_STUDIO_MCP_DIR`). The editor asks the studio for the newest server
+of the project the tab shows (`GET /studio/api/mcp`, `?app=<id>&name=<name>`
+for an application) before every reconnect and every 3 s. When a port is
+taken (a second chat on the same project, another program) the server
+takes the next free one and the open editor moves to it; when it exits, the
+editor goes back to the other one. A fixed port (`mcp.port` in
+`lunastudio.json`, `--port` / `--mcp-port`, `GJS_MCP_PORT`) is one port for
+every project, as before; without a project the port is 8765.
+
+The ports are shown:
+
+- by `lunastudio start --mcp`: every project's port (the folder and the
+  dashboard's applications), then the open Claude chats on every change:
   ```
-    mcp     ws://127.0.0.1:28664 (this site's port)
-    mcp     open port 28664 (1 Claude chat)  [12:18:44]
-    mcp     open ports 28664, 28665 (the editor) (2 Claude chats)  [12:19:26]
+    mcp     a port per project (for Claude: lunastudio mcp, --app <name> for an application)
+              22461  local folder C:\OSPanel6\home\luna-studio\site
+              27310  CVMaker · dashboard.shibisty.com
+              23871  GMV · dashboard.shibisty.com
+    mcp     [13:32:14] Claude chats open:
+              23871  GMV · dashboard.shibisty.com
+              22461  local folder C:\OSPanel6\home\luna-studio\site
   ```
-- the **MCP** chip in the editor's bar: `MCP :28665 +1` (the port the editor
-  uses, and how many more servers are open); its tooltip lists them all;
-- `GET /studio/api/mcp` → `{mcp, servers: [{port, pid, url, started}]}`, and
-  `editor_status` tells Claude its own port (`mcp.port`).
+- in the editor's project list: `GMV · MCP 23871 ●` (● a chat is open);
+- on the **MCP** chip: the port of the tab's project (`MCP :23871 +1` with
+  two chats on it); its tooltip lists the open servers of every project;
+- to Claude by `editor_status` (`mcp.port`, `mcp.project`).
 
 The WebSocket listens on 127.0.0.1 only and checks the page's `Origin`.
 One editor tab at a time is connected (a newer one takes over). The editor's
