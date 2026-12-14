@@ -28,6 +28,20 @@ interface CacheEntry {
   css: string;
 }
 
+/**
+ * GrapesJS re-injects its own base canvas stylesheet (a hardcoded
+ * `body { background-color: #fff }` plus scrollbar rules) on every frame
+ * load, AFTER this module's listeners run — so appending our <style> last
+ * is not enough to win on source order. Forcing !important on every
+ * declaration here is the only reliable way to beat it. The trade-off: a
+ * page's own styles (a separate, unprocessed stylesheet) could in theory
+ * lose to one of these rules on an identical selector+property, which this
+ * preview-only feature accepts since it never affects what gets published.
+ */
+function forceImportant(css: string): string {
+  return css.replace(/([\w-]+)\s*:\s*([^;{}]+);/g, (m, prop, val) => (/!important/i.test(val) ? m : `${prop}: ${val.trim()} !important;`));
+}
+
 /** `data` (a GrapesJS project) rendered through a hidden editor, as CSS text. Never throws. */
 function projectCss(data: unknown): Promise<string> {
   return new Promise((resolve) => {
@@ -40,7 +54,11 @@ function projectCss(data: unknown): Promise<string> {
     try {
       tmp = grapesjs.init({ container: host, storageManager: false, telemetry: false, plugins: [] });
       tmp.loadProjectData(data);
-      resolve(tmp.getCss() || '');
+      // Without this, getCss() drops any rule whose selector matches no
+      // component in THIS hidden instance — true of nearly all of a site's
+      // or layout's CSS, since their own classes are meant for other
+      // records' content, not their own (near-empty) one.
+      resolve(tmp.getCss({ keepUnusedStyles: true }) || '');
     } catch {
       resolve('');
     } finally {
@@ -95,7 +113,7 @@ export function livePreviewCss(editor: AnyEditor, opts: LivePreviewOptions): voi
     if (!styleEl) {
       const created = doc.createElement('style') as HTMLStyleElement;
       created.setAttribute('data-luna-live-preview', '');
-      doc.head.insertBefore(created, doc.head.firstChild);
+      doc.head.appendChild(created);
       styleEl = created;
     }
     try {
@@ -104,7 +122,7 @@ export function livePreviewCss(editor: AnyEditor, opts: LivePreviewOptions): voi
         rec.kind === 'page' && rec.layoutId ? recordCss(`/layouts/${rec.layoutId}`, rec.layoutId) : Promise.resolve(''),
       ]);
       if (mine !== seq) return;
-      styleEl.textContent = parts.filter(Boolean).join('\n');
+      styleEl.textContent = forceImportant(parts.filter(Boolean).join('\n'));
     } catch {
       /* offline, or the server has none of this yet: leave the canvas as it is */
     }

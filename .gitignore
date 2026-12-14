@@ -7,3 +7,4 @@ dist/
 # built from src/runtime by npm run build:runtime
 /public/runtime/
 **/.studio/mcp.json
+.mod-staging

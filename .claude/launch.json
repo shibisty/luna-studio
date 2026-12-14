@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "mod-test",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8923", "--directory", ".mod-staging/test"],
+      "port": 8923
+    },
+    {
+      "name": "mod-staging-server",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [".mod-staging/serve.mjs"],
+      "port": 8924
+    }
+  ]
+}
