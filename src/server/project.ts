@@ -137,17 +137,24 @@ export async function createProject(dir: string, opts: NewOptions): Promise<stri
     `# ${title}
 
 A site made with Luna Studio. The site lives in \`site/\`: a grapesjs-pages
-site archive (\`manifest.json\`, \`site/\`, \`layouts/\`, \`templates/\`,
-\`pages/\`) plus the studio's own \`.studio/\`.
+site archive (\`manifest.json\`, \`pages/\`, \`components/\`) plus the
+studio's own \`.studio/\`.
 
 - Build and change the site through the \`luna-studio\` MCP tools, in the
   running editor (\`npm start\`), not by editing files under \`site/\`: the
   studio holds the site in memory and writes those files itself.
 - Start with \`editor_status\`; if the editor is not connected, ask the user
   to run \`npm start\` and keep the studio's tab open.
-- Shared styles go in the site record, the header and footer in a layout
-  with \`<page-slot></page-slot>\`, content in pages. Check pages with
-  \`screenshot\` on desktop and mobile; \`publish\` writes the HTML.
+- The site is pages and components only: no layouts, templates or site
+  stylesheet. A page holds its whole design (header and footer included);
+  a new page of the same design is created from an existing one
+  (\`create_record\` with \`from\`). What repeats (header, footer,
+  navigation) is a linked component: \`save_component\`, then
+  \`insert_component\` on other pages; edit it once and every page follows.
+  Give every styled element its own class: a component carries the rules
+  that select its elements by one class or #id, not descendant rules
+  (\`.site-head a\`) or rules on body, :root or tags.
+- Check pages with \`screenshot\` on desktop and mobile; \`publish\` writes the HTML.
 - \`npm run export\` packs the site as a ZIP that a Luna dashboard imports.
 `
   );

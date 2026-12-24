@@ -438,6 +438,12 @@ export class SiteStore {
     this.changed();
   }
 
+  /**
+   * What the editor sent with the last publish of a record here (its HTML, CSS and `head` / `heads`),
+   * by `kind:id`; in memory only. Publishing the same record to a dashboard sends the same.
+   */
+  readonly lastPublish = new Map<string, { html?: string; css?: string; head?: string; heads?: Record<string, string> }>();
+
   /** Makes a record live: its markup (a page, layout, template), the site's CSS, an entry's values. */
   publish(kind: Kind, id: string, body: any, ifMatch: number | null, by = 'studio'): { rec: Rec; revision: number; warnings: string[] } {
     const rec = this.get(kind, id);
@@ -461,6 +467,12 @@ export class SiteStore {
         }
       }
       rec.published = kind === 'site' ? { css } : { html, css };
+      this.lastPublish.set(`${kind}:${rec.id}`, {
+        ...(html !== undefined ? { html } : {}),
+        css,
+        ...(typeof body?.head === 'string' ? { head: body.head } : {}),
+        ...(body?.heads && typeof body.heads === 'object' ? { heads: body.heads } : {}),
+      });
       const list = this.revisions.get(rec.id) || [];
       revision = (list[0]?.revision || 0) + 1;
       list.unshift({ revision, created_at: now(), created_by: by, ...(html !== undefined ? { html } : {}), css, data: rec.data });

@@ -47,19 +47,19 @@ export const INSTRUCTIONS = `Tools of a running Luna Studio editor (GrapesJS wit
 
 Start with editor_status: it says which project (the local site folder or a dashboard's application) this server is for. If it is not connected, give the user its hint (start the studio, choose that project in it, keep the tab open).
 
-A Luna site is a set of records, each a GrapesJS project of its own, and the editor shows one at a time (list_records, open_record):
-- site: the global CSS of the whole site (variables, typography, buttons, utilities). Put shared styles here.
-- layout: the frame around pages (header, footer). It must contain one <page-slot></page-slot> where the page goes.
-- template: a design whose entries are content; leave templates alone unless asked.
-- page: a page with an address (slug, "/" is the home page), a layout, SEO values.
+A Luna site is pages and components, each a GrapesJS project of its own; the editor shows one at a time (list_records, open_record):
+- page: a page with an address (slug, "/" is the home page), a parent page, SEO and menu values. A page is its own layout: it holds its whole design, header and footer included. To make another page of the same design, create it from that page (create_record with from).
+- component (a linked component): a part that repeats across pages — a header, a footer, a navigation, a sign-up form. A copy on a page is <div data-gjsp-component="<id>">; edit it once (open_record on the component, or edit the copy in place) and every page shows the change. Make one from an element of a page with save_component, put it on a page with insert_component, turn a copy back into plain elements with detach_component.
+There are no layouts, templates or site-wide stylesheet to work with: never create them. Put what repeats in components and keep each page complete on its own.
 
 Working on a page:
 1. get_tree / get_page to see what is there; get_selected for what the user points at.
 2. add_html (with css) to build sections, update_component / move_component / remove_component to change them, set_page to replace everything. Use semantic HTML with classes and put the rules in css or add_css; avoid inline styles. Responsive rules go in @media queries.
-3. screenshot (device desktop / tablet / mobile) to look at the result, then fix what is off.
-4. publish when the user wants it live (in a local folder it writes body.html and index.html). The site record and layouts are published on their own: publish them too after changing them.
+3. For a part that belongs on several pages, build it once on a page, save_component it, then insert_component it on the others (or create those pages from the first one).
+4. screenshot (device desktop / tablet / mobile) to look at the result, then fix what is off.
+5. publish when the user wants it live (in a local folder it writes body.html and index.html). A component edited after pages were published: publish those pages again.
 
-The canvas and screenshot show only the open record: a page is drawn without its layout and without the site CSS, which are put together when the site is served. So a page should look right on its own (give it its own section styles), and the site record holds what every page shares. CSS added with add_html / add_css goes to the open record.
+CSS added with add_html / add_css goes to the open record. A component carries to every page it is on the rules that select its own elements by one class or #id (.site-head, .menu-link); descendant rules (.site-head a), and rules on body, :root or bare tags, stay on the page they were written on. So give every styled element of a component its own class.
 
 Images: use absolute URLs (or data: URIs); there is no upload tool.`;
 
@@ -276,30 +276,38 @@ export function createMcp(opts: McpOptions = {}): Mcp {
   );
 
   // The site's records (grapesjs-pages).
-  tool('list_records', 'List the site, its layouts, templates and pages (id, kind, name, slug, layout, parent, status); marks the open one.');
-  tool('open_record', 'Open a record (page, layout, template or the site) in the editor. The other tools work on the open record.', {
+  tool('list_records', 'List the pages and the linked components (id, kind, name, slug, parent, status); marks the open one.');
+  tool('open_record', 'Open a page or a component in the editor. The other tools work on the open record.', {
     id: z.string().describe('Record id from list_records'),
   });
-  tool('create_record', 'Create a page, a layout or a template and open it. Optionally fill it with HTML and CSS at once.', {
-    kind: z.enum(['page', 'layout', 'template']).optional().describe('Default page'),
+  tool('create_record', 'Create a page and open it: empty, or as a copy of another page (its design, components and styles) with from. Optionally fill it with HTML and CSS at once.', {
     name: z.string(),
-    slug: z.string().optional().describe('A page\'s address: "/" or "/about" or "/blog/post" (default: from the name)'),
+    slug: z.string().optional().describe('The address: "/" or "/about" or "/blog/post" (default: from the name)'),
     parentId: z.string().nullable().optional().describe('Parent page id'),
-    layoutId: z.string().nullable().optional().describe('Layout id for a page'),
-    html: z.string().optional().describe('The content; a layout needs a <page-slot></page-slot>'),
+    from: z.string().optional().describe('A page id: the new page starts as a copy of it'),
+    html: z.string().optional().describe('The content (replaces what the copy had)'),
     css: z.string().optional(),
   });
-  tool('update_record', 'Change a record\'s header: name, address, parent, layout, SEO and menu values.', {
+  tool('update_record', 'Change a page\'s header: name, address, parent, SEO and menu values (a component: its name).', {
     id: z.string(),
     name: z.string().optional(),
     slug: z.string().optional(),
     parentId: z.string().nullable().optional(),
-    layoutId: z.string().nullable().optional(),
     values: z
       .record(z.unknown())
       .optional()
       .describe('e.g. {"seo.title": "…", "seo.description": "…", "in_menu": true}; null deletes a key'),
   });
+  tool('save_component', 'Turn an element of the open page into a linked component (with its styles); the element becomes a copy of it. Answers the component.', {
+    id,
+    name: z.string().describe('The component\'s name, e.g. "Header"'),
+  });
+  tool('insert_component', 'Put a copy of a linked component on the open page.', {
+    componentId: z.string().describe('Component id from list_records'),
+    target: id.optional().describe('Where (default: the page itself)'),
+    position,
+  });
+  tool('detach_component', 'Turn a copy of a component on the open page into plain elements that no longer follow the component.', { id });
   tool('publish', 'Publish a record (default: the open one); the open record stays open. In a local folder this writes its body.html, style.css and index.html.', {
     id: z.string().optional(),
   });

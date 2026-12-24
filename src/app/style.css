@@ -16,15 +16,21 @@ body { display: flex; flex-direction: column; font: 14px/1.5 var(--luna-font, Ro
 .luna-bar button, .luna-bar select { color: #fff; background: none; border: 1px solid rgba(255,255,255,.5); border-radius: 4px; padding: 4px 12px;
   font: 500 13px/1.75 inherit; letter-spacing: .02em; cursor: pointer; white-space: nowrap; }
 .luna-bar button { text-transform: uppercase; }
+/* One height for every control in the bar (the publish button's two lines set it): buttons, menus, the picker, the toggles. */
+.luna-bar { --luna-bar-control: 36px; }
+.luna-bar > button, .luna-bar > select, .luna-bar .menu-btn, .luna-bar > .toggle {
+  box-sizing: border-box; height: var(--luna-bar-control); margin: 0; vertical-align: middle; }
+.luna-bar > button, .luna-bar .menu-btn { display: inline-flex; align-items: center; justify-content: center; padding-top: 0; padding-bottom: 0; line-height: 1; }
+.luna-bar > select { padding-top: 0; padding-bottom: 0; line-height: normal; }
 .luna-bar button:hover, .luna-bar select:hover { background: rgba(255,255,255,.12); border-color: #fff; }
 .luna-bar select { max-width: 34ch; text-overflow: ellipsis; text-transform: none; }
-.luna-bar select option, .luna-bar select optgroup { color: #000; background: #fff; }
+.luna-bar select option, .luna-bar select optgroup { color: var(--luna-text, #000); background: var(--luna-paper, #fff); }
 .luna-bar .title { font-size: 18px; font-weight: 500; letter-spacing: .0075em; margin-inline-end: 8px; white-space: nowrap; }
 .luna-bar .spacer { flex: 1; }
 .luna-bar .status { color: rgba(255,255,255,.75); font-size: 12px; max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .luna-bar .status.error { color: #ffcdd2; }
 .luna-bar .toggle { display: inline-flex; border: 1px solid rgba(255,255,255,.4); border-radius: 4px; overflow: hidden; flex: none; }
-.luna-bar .toggle a { color: #fff; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 28px; padding: 0 6px;
+.luna-bar .toggle a { color: #fff; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 100%; box-sizing: border-box; padding: 0 8px;
   font: 500 11px/1 inherit; letter-spacing: .04em; opacity: .8; }
 .luna-bar .toggle a + a { border-left: 1px solid rgba(255,255,255,.4); }
 .luna-bar .toggle a[aria-current="true"] { background: rgba(255,255,255,.24); opacity: 1; }
@@ -34,5 +40,69 @@ body { display: flex; flex-direction: column; font: 14px/1.5 var(--luna-font, Ro
 .luna-bar .mcp::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #ef9a9a; box-shadow: 0 0 0 2px rgba(255,255,255,.35); }
 .luna-bar .mcp.on { opacity: 1; }
 .luna-bar .mcp.on::before { background: #69f0ae; }
+/* Export / Import: a button with a menu (MUI's Menu over the AppBar). */
+.luna-bar .menu-wrap { position: relative; flex: none; }
+.luna-bar .menu-btn { display: inline-flex; align-items: center; gap: 6px; }
+.luna-bar .menu-btn::after { content: ''; width: 0; height: 0; border: 4px solid transparent; border-top-color: currentColor; border-bottom-width: 0; transition: transform .15s; }
+.luna-bar .menu-wrap.open .menu-btn { background: rgba(255,255,255,.16); border-color: #fff; }
+.luna-bar .menu-wrap.open .menu-btn::after { transform: rotate(180deg); }
+.luna-bar .menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 10; width: 320px; max-width: calc(100vw - 24px); padding: 8px 0;
+  background: var(--luna-paper, #fff); color: var(--luna-text, rgba(0,0,0,.87)); border-radius: var(--luna-radius, 4px);
+  box-shadow: var(--luna-shadow-8, 0 5px 5px -3px rgba(0,0,0,.2), 0 8px 10px 1px rgba(0,0,0,.14), 0 3px 14px 2px rgba(0,0,0,.12));
+  transform-origin: top right; animation: luna-menu-in .12s ease-out; }
+.luna-bar .menu[hidden] { display: none; }
+@keyframes luna-menu-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+.luna-bar .menu button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 8px 16px; margin: 0;
+  border: 0; border-radius: 0; background: none; color: inherit; text-align: left; text-transform: none; letter-spacing: normal; white-space: normal; font: inherit; }
+.luna-bar .menu button:hover, .luna-bar .menu button:focus-visible { background: var(--luna-hover, rgba(0,0,0,.04)); outline: none; }
+.luna-bar .menu button:focus-visible { box-shadow: inset 3px 0 0 var(--luna-primary, #1976d2); }
+.luna-bar .menu-label { font-weight: 500; font-size: 14px; line-height: 1.43; }
+.luna-bar .menu-hint { font-size: 12px; line-height: 1.4; color: var(--luna-text-2, rgba(0,0,0,.6)); }
+.luna-bar .menu-divider { height: 1px; margin: 8px 0; background: var(--luna-divider, rgba(0,0,0,.12)); }
+/* Dark: MUI lightens raised paper (elevation 8: a 12% white overlay) so the menu stands off the bar. */
+[data-theme="dark"] .luna-bar .menu { background-image: linear-gradient(rgba(255,255,255,.12), rgba(255,255,255,.12)); }
+@media (prefers-color-scheme: dark) { [data-theme="system"] .luna-bar .menu { background-image: linear-gradient(rgba(255,255,255,.12), rgba(255,255,255,.12)); } }
+@media (prefers-reduced-motion: reduce) { .luna-bar .menu { animation: none; } .luna-bar .menu-btn::after { transition: none; } }
+/* Publish: the bar's main action (MUI contained, inverted on the AppBar): what is published and where. */
+.luna-bar button.publish { display: inline-flex; align-items: center; gap: 8px; padding: 0 14px 0 10px; max-width: 40ch; flex: none;
+  background: #fff; color: var(--luna-appbar, #1976d2); border-color: #fff; text-transform: none; letter-spacing: normal;
+  box-shadow: 0 3px 1px -2px rgba(0,0,0,.2), 0 2px 2px 0 rgba(0,0,0,.14), 0 1px 5px 0 rgba(0,0,0,.12); }
+.luna-bar button.publish:hover { background: #e3f2fd; border-color: #e3f2fd; }
+.luna-bar button.publish:disabled { opacity: .55; cursor: default; box-shadow: none; }
+.luna-bar button.publish:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.luna-bar .publish-icon { display: inline-flex; flex: none; }
+.luna-bar .publish-icon svg { width: 20px; height: 20px; fill: currentColor; }
+.luna-bar .publish-text { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; text-align: left; }
+.luna-bar .publish-main { font-weight: 500; font-size: 13px; line-height: 1.25; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.luna-bar .publish-sub { font-size: 11px; line-height: 1.2; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+[data-theme="dark"] .luna-bar button.publish { background: var(--luna-primary, #90caf9); border-color: var(--luna-primary, #90caf9); color: rgba(0,0,0,.87); }
+[data-theme="dark"] .luna-bar button.publish:hover { background: #bbdefb; border-color: #bbdefb; }
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] .luna-bar button.publish { background: var(--luna-primary, #90caf9); border-color: var(--luna-primary, #90caf9); color: rgba(0,0,0,.87); }
+  [data-theme="system"] .luna-bar button.publish:hover { background: #bbdefb; border-color: #bbdefb; }
+}
+
+/* A dialog (MUI's Dialog): publishing to the dashboard after a local publish. */
+.luna-dialog { width: min(480px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: var(--luna-radius-lg, 8px);
+  background: var(--luna-paper, #fff); color: var(--luna-text, rgba(0,0,0,.87)); font: 14px/1.5 var(--luna-font, Roboto, Arial, sans-serif);
+  box-shadow: var(--luna-shadow-24, 0 11px 15px -7px rgba(0,0,0,.2), 0 24px 38px 3px rgba(0,0,0,.14), 0 9px 46px 8px rgba(0,0,0,.12)); }
+.luna-dialog::backdrop { background: rgba(0,0,0,.5); }
+.luna-dialog form { display: flex; flex-direction: column; gap: 12px; padding: 20px 24px 12px; }
+.luna-dialog h2 { margin: 0; font-size: 20px; font-weight: 500; line-height: 1.6; }
+.luna-dialog p { margin: 0; }
+.luna-dialog .note { font-size: 13px; color: var(--luna-text-2, rgba(0,0,0,.6)); }
+.luna-dialog label { font-size: 12px; color: var(--luna-text-2, rgba(0,0,0,.6)); margin-bottom: -8px; }
+.luna-dialog select { font: inherit; padding: 8px 10px; border-radius: var(--luna-radius, 4px); border: 1px solid var(--luna-border, rgba(0,0,0,.23));
+  background: var(--luna-paper, #fff); color: inherit; }
+.luna-dialog select:focus-visible { outline: 2px solid var(--luna-primary, #1976d2); outline-offset: -1px; }
+.luna-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.luna-dialog .actions button { font-family: inherit; font-weight: 500; font-size: 14px; line-height: 1.75; letter-spacing: .02857em; text-transform: uppercase; padding: 6px 12px; border-radius: var(--luna-radius, 4px);
+  border: 0; background: none; color: var(--luna-primary, #1976d2); cursor: pointer; }
+.luna-dialog .actions button:hover { background: var(--luna-primary-soft, rgba(25,118,210,.04)); }
+.luna-dialog .actions button.primary { background: var(--luna-primary, #1976d2); color: var(--luna-on-primary, #fff); padding: 6px 16px;
+  box-shadow: 0 3px 1px -2px rgba(0,0,0,.2), 0 2px 2px 0 rgba(0,0,0,.14), 0 1px 5px 0 rgba(0,0,0,.12); }
+.luna-dialog .actions button.primary:hover { background: var(--luna-primary-dark, #1565c0); }
+.luna-dialog .actions button:disabled { opacity: .5; cursor: default; }
+.luna-dialog .actions button:focus-visible { outline: 2px solid var(--luna-primary, #1976d2); outline-offset: 2px; }
 #gjs { flex: 1; min-height: 0; }
 .fatal { position: fixed; inset: 60px 20px auto; padding: 16px; background: #fdeded; color: #5f2120; border-radius: 4px; white-space: pre-wrap; }

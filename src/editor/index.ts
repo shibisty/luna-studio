@@ -172,10 +172,36 @@ async function authMarkup(out: { html: string; css: string; kind: string; record
   if (la) return la.markup(out);
 }
 
+/**
+ * A copy of a linked component (grapesjs-site-pages) is a wrapper,
+ * `<div data-gjsp-component="<id>">`, around the component's elements. As a
+ * box of its own it changes the layout: a sticky header sticks only inside
+ * the wrapper (so not at all), and in a flex or grid row the wrapper, not
+ * the aside, is the item. `display: contents` takes the wrapper's box away,
+ * so the elements lay out as if they stood on the page themselves — on the
+ * published page (this hook, also the archive's style.css) and in the canvas
+ * (copyCanvasCss).
+ */
+export const COPY_CSS = '[data-gjsp-component]{display:contents}';
+async function copiesMarkup(out: { html: string; css: string }): Promise<{ html: string; css: string } | void> {
+  if (out.html.includes('data-gjsp-component') && !out.css.includes(COPY_CSS)) return { html: out.html, css: out.css + '\n' + COPY_CSS };
+}
+function copyCanvasCss(editor: AnyEditor): void {
+  const put = (doc?: Document) => {
+    if (!doc || !doc.head || doc.querySelector('style[data-luna-copies]')) return;
+    const st = doc.createElement('style');
+    st.setAttribute('data-luna-copies', '');
+    st.textContent = COPY_CSS;
+    doc.head.appendChild(st);
+  };
+  editor.on('canvas:frame:load', (e: { window?: Window }) => put(e?.window?.document));
+  editor.onReady(() => put(editor.Canvas.getDocument && editor.Canvas.getDocument()));
+}
+
 /** The publish hooks of the open record, one after another. */
 async function publishMarkup(out: { html: string; css: string; kind: string; record?: unknown }): Promise<{ html: string; css: string } | void> {
   let cur = { html: out.html, css: out.css };
-  for (const hook of [scriptsMarkup, themeMarkup, authMarkup]) {
+  for (const hook of [scriptsMarkup, themeMarkup, authMarkup, copiesMarkup]) {
     const r = await hook({ ...cur, kind: out.kind, record: out.record });
     if (r) cur = r;
   }
@@ -313,11 +339,15 @@ export function mount(cfg: MountConfig): AnyEditor {
   });
   window.editor = editor;
   if (up) editor.onReady(() => up.loadImages(editor));
-  editor.onReady(() => pagesSections(cfg.pagesSections || ['page', 'component']));
+  const sections = cfg.pagesSections || ['page', 'component'];
+  editor.onReady(() => pagesSections(sections));
+  // Without layouts a page is its own layout: the page properties' "Layout" field goes too (luna-theme.css).
+  document.documentElement.classList.toggle('luna-no-layouts', !sections.includes('layout'));
   // A page's/layout's canvas shows only its own CSS (grapesjs-site-pages
   // composes layout + site only at publish); mirror that composition live,
   // for display only — see livePreview.ts.
   editor.onReady(() => livePreviewCss(editor, { pagesApi: cfg.pagesApi, headers }));
+  copyCanvasCss(editor);
   editor.onReady(() => {
     // Plugins add their CSS as they start: the theme goes after it.
     document.querySelectorAll('link[href*="luna-theme.css"]').forEach((l) => document.head.appendChild(l));

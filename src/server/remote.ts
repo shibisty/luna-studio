@@ -186,6 +186,46 @@ export class Remote {
   }
 
   /**
+   * A JSON call to one application's API through the dashboard (`service`:
+   * pages, files or forms; `rest` after `/api`), with the token. Answers the
+   * status, the body and the record version (ETag); an error status throws
+   * the dashboard's message, except the ones listed in `allow` (e.g. 404).
+   */
+  async appRequest<T = any>(
+    app: string,
+    service: 'pages' | 'files' | 'forms',
+    method: string,
+    rest: string,
+    opts: { body?: unknown; ifMatch?: number | null; allow?: number[] } = {}
+  ): Promise<{ status: number; body: T; version: number | null }> {
+    const a = await this.account();
+    if (!a) throw new HttpError(401, 'Sign in to a Luna dashboard first.');
+    if (!/^[a-z0-9-]{1,64}$/i.test(app)) throw new HttpError(400, 'Bad application id.');
+    const headers: Record<string, string> = { Authorization: `Bearer ${a.token}`, Accept: 'application/json' };
+    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (opts.ifMatch != null) headers['If-Match'] = `"${opts.ifMatch}"`;
+    const r = await this.fetchImpl(`${a.url}/studio/v1/apps/${encodeURIComponent(app)}/${service}/api${rest}`, {
+      method,
+      headers,
+      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      redirect: 'manual',
+    });
+    if (r.status === 401) {
+      this.creds.accounts = this.creds.accounts.filter((x) => x.url !== a.url);
+      await this.save();
+      throw new HttpError(401, 'The dashboard signed this studio out. Sign in again.');
+    }
+    const body = (r.status === 204 ? null : await r.json().catch(() => null)) as any;
+    if (!r.ok && !(opts.allow || []).includes(r.status)) {
+      const fields = body?.errors && typeof body.errors === 'object' ? ` (${Object.entries(body.errors).map(([k, v]) => `${k}: ${([] as unknown[]).concat(v).join(', ')}`).join('; ')})` : '';
+      throw new HttpError(r.status === 412 ? 409 : r.status >= 500 ? 502 : r.status, `${body?.error || body?.message || `The dashboard answered ${r.status}`}${fields}`);
+    }
+    const tag = (r.headers.get('etag') || '').replace(/^W\//, '').replace(/"/g, '');
+    const version = /^\d+$/.test(tag) ? Number(tag) : typeof body?.version === 'number' ? body.version : typeof body?.record?.version === 'number' ? body.record.version : null;
+    return { status: r.status, body, version };
+  }
+
+  /**
    * Forwards an editor call to the dashboard: `service` is `pages`,
    * `files` or `forms`, `rest` the path after `/api`. Bodies are passed through as
    * bytes (JSON, multipart uploads); the validators and the version

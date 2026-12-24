@@ -12,10 +12,26 @@ sidebar-tools, the official plugins, Luna's theme), served by a small Vite serve
   studio and pick an application: the editor then works on that
   application's site in luna-pages directly, as the dashboard's editor does
   (publishing, revisions, images in luna-files).
-- **Between the two.** *Upload the folder here* writes the folder's designs
-  into the open application; *Save to the folder* replaces the folder's
-  designs with the application's. *Export ZIP* / *Import ZIP* work in both
-  modes (also in the dashboard's own editor).
+- **Between the two.** *Import → From the local folder* writes the folder's
+  designs into the open application; *Export → To the local folder* replaces
+  the folder's designs with the application's. *Export / Import → Site
+  archive (ZIP)* work in both modes (also in the dashboard's own editor).
+
+The bar has two buttons for all of this, **Export** and **Import**; their
+menus list what fits the open project (the GitHub Pages export only for the
+local folder, the folder ↔ application copies only for an application).
+
+**Publish** is the bar's main button: it names the open record and where it
+goes (*Publish “Install” — page · to the folder, then the dashboard*). In an
+application it publishes there. With the local folder open it publishes to
+the folder; signed in to a dashboard, a second dialog then asks whether to
+publish the record to one of its applications too (the choice is kept in
+`site/.studio/dashboard.json`). There the record is matched by id, a page
+also by its address, a layout, template or component by its name, or
+created; what it needs and the application lacks (its layout, parent pages)
+is added and published as well; what the application has stays as it is.
+It is sent with the same HTML, CSS and `<head>` as the local publish.
+Entries go with their content: *Import → From the local folder*.
 
 ```
 npm install -g luna-studio
@@ -113,11 +129,11 @@ Entries of 0.x templates (pages with `template_id`) stay in
 **Forms** (grapesjs-forms: the *Forms* button, the *Forms* blocks) are kept in
 `forms/` by the studio's own copy of luna-forms' API: versions, and the
 submissions the editor's *Preview* tab sends, checked by the plugin's rules
-(`.studio/submissions/<id>.json`, files in `.studio/uploads/`). *Upload the
-folder here* also writes the folder's content (templates, entries, languages,
+(`.studio/submissions/<id>.json`, files in `.studio/uploads/`). *Import → From the
+local folder* also writes the folder's content (templates, entries, languages,
 which pages are data records) to the application's luna-pages and its forms into the application's
 luna-forms (same ids, so the pages' forms keep working; luna-pages points
-every published form at luna-forms); *Save to the folder* brings them back.
+every published form at luna-forms); *Export → To the local folder* brings them back.
 
 The **theme** (grapesjs-darkreader: the *Theme* tab, the *Theme toggle* block)
 is published as data (`<script type="application/json" data-luna-darkreader>`):
@@ -165,7 +181,7 @@ again.
 The runtime is `src/runtime` (`npm run build:runtime` → `public/runtime/luna-auth.js`;
 `npm run sync:pages` copies it into luna-pages). In the studio's preview (and the
 dashboard's) it sends nothing anywhere: a switch at the bottom shows the page as
-a guest or as a sample visitor. *Export for GitHub Pages* writes a page only for
+a guest or as a sample visitor. *Export → For GitHub Pages* writes a page only for
 signed-in visitors as its gate and adds `luna-auth.js`; its body is fetched
 from luna-pages, so upload the site to its application too. On the site,
 `window.lunaAuth` (`user`, `data`, `token()`, `open()`, `signOut()`, `on(fn)`) and
@@ -220,15 +236,27 @@ Changes go through the GrapesJS and grapesjs-pages APIs in the page: they
 show at once, autosave like changes by hand, and Ctrl+Z undoes them. It
 works the same on a local folder and on a dashboard's application.
 
-The tools: `editor_status`; the records: `list_records`, `open_record`,
-`create_record`, `update_record`, `publish`; the open record: `get_page`,
+The tools: `editor_status`; the records (pages and linked components):
+`list_records`, `open_record`, `create_record` (empty, or `from` another
+page), `update_record`, `publish`; components: `save_component`,
+`insert_component`, `detach_component`; the open record: `get_page`,
 `get_tree`, `add_html`, `update_component`, `remove_component`,
 `move_component`, `set_page`, `add_css`, `select_component`, `get_selected`,
 `list_blocks`, `add_block`, `set_device`, `get_project_data`,
 `load_project_data`, `undo`, `redo`, `screenshot` (desktop, tablet, mobile).
-The server also tells Claude how a Luna site is built (the site's CSS,
-layouts with `<page-slot>`, pages). There is no tool that runs arbitrary
-JavaScript.
+There is no tool that runs arbitrary JavaScript.
+
+A Luna site is **pages and components** only. A page holds its whole
+design (header and footer included), so a page is its own layout, with its
+data marked in it; a new page of the same design starts as a copy of one
+(`create_record` with `from`). What repeats is a linked component, edited
+once for every page. The server tells Claude so and has no tool for
+layouts, templates or the site stylesheet; the pages sidebar shows pages
+and components, and a page's properties have no layout field. (The
+records of older sites — layouts, the site's CSS — are still stored,
+published and composed in the preview, so such sites keep working.)
+A component carries the rules that select its elements by one class or
+`#id`, not descendant rules or rules on `body`, `:root` or tags.
 
 | | Server (environment / option) | Studio |
 | --- | --- | --- |

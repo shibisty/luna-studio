@@ -33,15 +33,22 @@ const UI = {
     signIn: 'Sign in to Luna…',
     signOut: 'Sign out',
     dashboardPrompt: 'The address of your Luna dashboard:',
-    exportZip: 'Export ZIP',
-    importZip: 'Import ZIP',
-    exportPages: 'Export for GitHub Pages',
+    exportMenu: 'Export',
+    importMenu: 'Import',
+    exportZip: 'Site archive (ZIP)',
+    exportZipHint: 'The designs: pages, layouts, templates, the site. A Luna dashboard or another studio imports it.',
+    importZip: 'Site archive (ZIP)…',
+    importZipHint: 'Replace the designs with an archive’s (Export → Site archive).',
+    exportPages: 'For GitHub Pages…',
+    exportPagesHint: 'The published pages as .html files and style.css, ready for a GitHub Pages repository.',
+    pullHint: 'The application’s designs, content and forms into the local folder: work offline, keep them in git.',
+    uploadHint: 'The local folder’s pages, layouts, templates, content and forms into this application.',
     exportPagesDomainPrompt: 'Custom domain for GitHub Pages (CNAME) — leave empty for none:',
     exportPagesDone: 'Downloaded: unzip it into your GitHub Pages repository.',
     preview: 'Preview',
-    upload: 'Upload the folder here',
+    upload: 'From the local folder…',
     uploadConfirm: 'Write the local folder’s pages, layouts, templates and site into %s? Records with the same id or address are replaced.',
-    pull: 'Save to the folder',
+    pull: 'To the local folder…',
     pullConfirm: 'Replace the designs in the local folder with %s’s? Entries in the folder stay.',
     pulled: 'Saved to the folder: %s records.',
     uploaded: 'Uploaded: %s new, %s updated.',
@@ -49,6 +56,31 @@ const UI = {
     apps: 'Applications',
     noApps: 'No applications',
     signedOutThere: 'Not signed in to that dashboard any more: back to the local folder.',
+    publishWhat: 'Publish “%s”',
+    publishSite: 'Publish the site’s styles',
+    kindPage: 'page',
+    kindEntry: 'entry',
+    kindLayout: 'layout',
+    kindTemplate: 'template',
+    kindComponent: 'component',
+    kindSite: 'every page',
+    publishNothing: 'Publish',
+    publishToFolder: 'to the local folder',
+    publishToFolderAndDash: 'to the folder, then the dashboard',
+    publishToApp: 'live in %s',
+    publishTitleLocal: 'Make it live in the local folder: the preview and the GitHub Pages export use what is published.',
+    publishTitleDash: 'Then you choose whether to publish it to an application of %s as well.',
+    publishTitleRemote: 'Make it live in %s: the visitors of its site see it.',
+    dashTitle: 'Publish to the dashboard too?',
+    dashText: '“%s” is published in the local folder. Publish it to an application of %s as well? The visitors of that application’s site will see it.',
+    dashApp: 'Application',
+    dashNote: 'What it needs and the application lacks (its layout, parent pages) is added too; what the application has stays as it is.',
+    dashSkip: 'Only the folder',
+    dashGo: 'Publish to the dashboard',
+    dashNoApps: 'The dashboard has no applications to publish to.',
+    dashDone: 'Published to %s: %s.',
+    dashAdded: 'added %s',
+    dashEntry: 'An entry goes to the dashboard with its content: use Import → From the local folder in the application.',
     editedOutside: 'Taken from HTML edited outside the studio: %s.',
     working: 'Working…',
     light: 'Light',
@@ -66,15 +98,22 @@ const UI = {
     signIn: 'Войти в Luna…',
     signOut: 'Выйти',
     dashboardPrompt: 'Адрес вашего дашборда Luna:',
-    exportZip: 'Экспорт ZIP',
-    importZip: 'Импорт ZIP',
-    exportPages: 'Экспорт для GitHub Pages',
+    exportMenu: 'Экспорт',
+    importMenu: 'Импорт',
+    exportZip: 'Архив сайта (ZIP)',
+    exportZipHint: 'Дизайн: страницы, макеты, шаблоны, сайт. Его импортирует дашборд Luna или другая студия.',
+    importZip: 'Архив сайта (ZIP)…',
+    importZipHint: 'Заменить дизайн дизайном из архива (Экспорт → Архив сайта).',
+    exportPages: 'Для GitHub Pages…',
+    exportPagesHint: 'Опубликованные страницы как файлы .html и style.css — для репозитория GitHub Pages.',
+    pullHint: 'Дизайн, контент и формы приложения — в локальную папку: работать офлайн, хранить в git.',
+    uploadHint: 'Страницы, макеты, шаблоны, контент и формы локальной папки — в это приложение.',
     exportPagesDomainPrompt: 'Свой домен для GitHub Pages (CNAME) — оставьте пустым, если его нет:',
     exportPagesDone: 'Скачано: распакуйте в репозиторий GitHub Pages.',
     preview: 'Предпросмотр',
-    upload: 'Загрузить папку сюда',
+    upload: 'Из локальной папки…',
     uploadConfirm: 'Записать страницы, макеты, шаблоны и сайт из локальной папки в %s? Записи с тем же id или адресом будут заменены.',
-    pull: 'Сохранить в папку',
+    pull: 'В локальную папку…',
     pullConfirm: 'Заменить дизайн в локальной папке дизайном %s? Записи в папке останутся.',
     pulled: 'Сохранено в папку: %s записей.',
     uploaded: 'Загружено: новых %s, обновлено %s.',
@@ -82,6 +121,31 @@ const UI = {
     apps: 'Приложения',
     noApps: 'Нет приложений',
     signedOutThere: 'Вы больше не вошли в этот дашборд: открыта локальная папка.',
+    publishWhat: 'Опубликовать «%s»',
+    publishSite: 'Опубликовать стили сайта',
+    kindPage: 'страница',
+    kindEntry: 'запись',
+    kindLayout: 'макет',
+    kindTemplate: 'шаблон',
+    kindComponent: 'компонент',
+    kindSite: 'все страницы',
+    publishNothing: 'Опубликовать',
+    publishToFolder: 'в локальную папку',
+    publishToFolderAndDash: 'в папку, затем в дашборд',
+    publishToApp: 'на сайт %s',
+    publishTitleLocal: 'Сделать опубликованным в локальной папке: предпросмотр и экспорт для GitHub Pages берут опубликованное.',
+    publishTitleDash: 'Затем можно будет опубликовать и в приложение дашборда %s.',
+    publishTitleRemote: 'Опубликовать в %s: это увидят посетители его сайта.',
+    dashTitle: 'Опубликовать и в дашборд?',
+    dashText: '«%s» опубликовано в локальной папке. Опубликовать и в приложение дашборда %s? Это увидят посетители сайта приложения.',
+    dashApp: 'Приложение',
+    dashNote: 'То, что нужно записи и чего нет в приложении (её макет, родительские страницы), тоже будет добавлено; то, что в приложении уже есть, останется как есть.',
+    dashSkip: 'Только в папку',
+    dashGo: 'Опубликовать в дашборд',
+    dashNoApps: 'В дашборде нет приложений, куда можно опубликовать.',
+    dashDone: 'Опубликовано в %s: %s.',
+    dashAdded: 'добавлено: %s',
+    dashEntry: 'Запись попадает в дашборд вместе с контентом: используйте «Импорт → Из локальной папки» в приложении.',
     editedOutside: 'Взято из HTML, изменённого вне студии: %s.',
     working: 'Работаем…',
     light: 'Светлая',
@@ -266,6 +330,74 @@ async function main(): Promise<void> {
     b.addEventListener('click', onclick);
     return b;
   };
+  /**
+   * A button with a menu (as MUI's Menu): click or ↓ opens it; ↑ ↓ Home End move, Enter runs,
+   * Esc / Tab / a click elsewhere close it.
+   */
+  type MenuItem = { label: string; hint?: string; run: () => void } | 'divider';
+  const menuButton = (label: string, items: MenuItem[]) => {
+    const wrap = el('div', { class: 'menu-wrap' });
+    const id = `menu-${label.toLowerCase().replace(/\W+/g, '-')}`;
+    const btn = el('button', { type: 'button', class: 'menu-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': id }, label);
+    const menu = el('div', { class: 'menu', role: 'menu', id, 'aria-label': label, hidden: '' });
+    const entries: HTMLButtonElement[] = [];
+    for (const it of items) {
+      if (it === 'divider') {
+        menu.append(el('div', { class: 'menu-divider', role: 'separator' }));
+        continue;
+      }
+      const b = el('button', { type: 'button', role: 'menuitem', tabindex: '-1' }, el('span', { class: 'menu-label' }, it.label), ...(it.hint ? [el('span', { class: 'menu-hint' }, it.hint)] : []));
+      b.addEventListener('click', () => {
+        close(false);
+        it.run();
+      });
+      entries.push(b);
+      menu.append(b);
+    }
+    const focusAt = (i: number) => entries[(i + entries.length) % entries.length]?.focus();
+    const onDoc = (e: PointerEvent) => {
+      if (!wrap.contains(e.target as Node)) close(false);
+    };
+    function open(first = 0) {
+      document.dispatchEvent(new CustomEvent('luna-menu-open', { detail: wrap }));
+      menu.hidden = false;
+      btn.setAttribute('aria-expanded', 'true');
+      wrap.classList.add('open');
+      document.addEventListener('pointerdown', onDoc, true);
+      focusAt(first);
+    }
+    function close(refocus = true) {
+      if (menu.hidden) return;
+      menu.hidden = true;
+      btn.setAttribute('aria-expanded', 'false');
+      wrap.classList.remove('open');
+      document.removeEventListener('pointerdown', onDoc, true);
+      if (refocus) btn.focus();
+    }
+    // One menu open at a time.
+    document.addEventListener('luna-menu-open', (e) => (e as CustomEvent).detail !== wrap && close(false));
+    btn.addEventListener('click', () => (menu.hidden ? open() : close()));
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        open(e.key === 'ArrowUp' ? -1 : 0);
+      }
+    });
+    menu.addEventListener('keydown', (e) => {
+      const i = entries.indexOf(document.activeElement as HTMLButtonElement);
+      if (e.key === 'ArrowDown') focusAt(i + 1);
+      else if (e.key === 'ArrowUp') focusAt(i - 1);
+      else if (e.key === 'Home') focusAt(0);
+      else if (e.key === 'End') focusAt(-1);
+      else if (e.key === 'Escape') close();
+      else if (e.key === 'Tab') return close(false);
+      else return;
+      e.preventDefault();
+    });
+    wrap.append(btn, menu);
+    return wrap;
+  };
+
   const account = state.accounts.find((a) => a.url === state.current);
   const signBtn = account
     ? button(w.signOut, async () => {
@@ -330,14 +462,14 @@ async function main(): Promise<void> {
       : `/studio/preview/${encodeURIComponent(t.id)}`;
     window.open(url, '_blank', 'noopener');
   });
-  const exportBtn = button(w.exportZip, () => editor?.runCommand('pages-manager:export'));
-  const importBtn = button(w.importZip, () => editor?.runCommand('pages-manager:import'));
+  const exportZip = () => editor?.runCommand('pages-manager:export');
+  const importZip = () => editor?.runCommand('pages-manager:import');
   // Local folder only: the published pages as flat .html files + one style.css (and a CNAME, for
   // a custom domain) — ready to drop into a GitHub Pages repo. Unlike "Export ZIP" (the designs,
   // for working on them elsewhere), this has only what a publish already produced.
-  const exportPagesBtn = isRemote
+  const exportPages = isRemote
     ? null
-    : button(w.exportPages, async () => {
+    : async () => {
         const remembered = store.get('ghPagesDomain') || '';
         const domain = window.prompt(w.exportPagesDomainPrompt, remembered);
         if (domain === null) return;
@@ -362,12 +494,12 @@ async function main(): Promise<void> {
         } catch (e) {
           say(fmt(w.failed, (e as Error).message), true);
         }
-      });
-  const extra: HTMLElement[] = [];
+      };
+  let uploadFolder: (() => Promise<void>) | null = null;
+  let pullFolder: (() => Promise<void>) | null = null;
   if (isRemote) {
     // The folder → this application: the plugin imports the folder's archive here.
-    extra.push(
-      button(w.upload, async () => {
+    uploadFolder = async () => {
         if (!editor || !window.confirm(fmt(w.uploadConfirm, remoteName))) return;
         say(w.working);
         try {
@@ -393,9 +525,9 @@ async function main(): Promise<void> {
         } catch (e) {
           say(fmt(w.failed, (e as Error).message), true);
         }
-      }),
-      // This application → the folder (work offline, keep it in git).
-      button(w.pull, async () => {
+    };
+    // This application → the folder (work offline, keep it in git).
+    pullFolder = async () => {
         if (!editor || !window.confirm(fmt(w.pullConfirm, remoteName))) return;
         say(w.working);
         try {
@@ -412,9 +544,19 @@ async function main(): Promise<void> {
         } catch (e) {
           say(fmt(w.failed, (e as Error).message), true);
         }
-      })
-    );
+    };
   }
+
+  // Two buttons; what to export or import is chosen in their menus.
+  const exportMenu = menuButton(w.exportMenu, [
+    { label: w.exportZip, hint: w.exportZipHint, run: exportZip },
+    ...(exportPages ? [{ label: w.exportPages, hint: w.exportPagesHint, run: () => void exportPages() }] : []),
+    ...(pullFolder ? (['divider', { label: w.pull, hint: w.pullHint, run: () => void pullFolder!() }] as MenuItem[]) : []),
+  ]);
+  const importMenu = menuButton(w.importMenu, [
+    { label: w.importZip, hint: w.importZipHint, run: importZip },
+    ...(uploadFolder ? (['divider', { label: w.upload, hint: w.uploadHint, run: () => void uploadFolder!() }] as MenuItem[]) : []),
+  ]);
 
   // Claude's connection (luna-studio --mcp): a chip, green when the MCP server is there, with
   // the port of the project this tab shows; its tooltip lists the open servers of every project.
@@ -455,6 +597,102 @@ async function main(): Promise<void> {
   };
   mcpPaint();
 
+  /* ---- publishing: one button in the bar for the open record ---- */
+  // The local folder first; signed in to a dashboard, then (on its own confirmation) an application there.
+  const dashHost = (u: string) => u.replace(/^https?:\/\//, '');
+  const pubMain = el('span', { class: 'publish-main' }, w.publishNothing);
+  const pubSub = el('span', { class: 'publish-sub' });
+  const publishBtn = el('button', { type: 'button', class: 'publish', disabled: '' }, el('span', { class: 'publish-icon', 'aria-hidden': 'true' }), el('span', { class: 'publish-text' }, pubMain, pubSub));
+  // MUI's Publish icon.
+  publishBtn.querySelector('.publish-icon')!.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 4v2h14V4H5zm0 10h4v6h6v-6h4l-7-7-7 7z"/></svg>';
+  publishBtn.title = isRemote
+    ? fmt(w.publishTitleRemote, remoteName)
+    : w.publishTitleLocal + (state.current ? ' ' + fmt(w.publishTitleDash, dashHost(state.current)) : '');
+  type OpenRec = { id: string; kind: string; name: string; templateId?: string | null };
+  let openRec: OpenRec | null = null;
+  const where = isRemote ? fmt(w.publishToApp, remoteName) : state.current ? w.publishToFolderAndDash : w.publishToFolder;
+  pubSub.textContent = where;
+  const pubLabel = (r: OpenRec | null) => (!r ? w.publishNothing : r.kind === 'site' ? w.publishSite : fmt(w.publishWhat, r.name));
+  const pubKind = (r: OpenRec | null) => {
+    if (!r) return '';
+    if (r.kind === 'page' && r.templateId) return w.kindEntry;
+    return ({ site: w.kindSite, page: w.kindPage, layout: w.kindLayout, template: w.kindTemplate, component: w.kindComponent } as Record<string, string>)[r.kind] || w.kindPage;
+  };
+  const refreshPublish = async () => {
+    const p = editor?.PagesManager;
+    const id = p?.getActiveId?.();
+    const r = id ? ((await p.list()) as OpenRec[]).find((x) => x.id === id) : null;
+    openRec = r ? { id: r.id, kind: r.kind || 'page', name: r.name, templateId: r.templateId } : null;
+    pubMain.textContent = pubLabel(openRec);
+    pubSub.textContent = openRec ? `${pubKind(openRec)} · ${where}` : where;
+    publishBtn.toggleAttribute('disabled', !openRec);
+    publishBtn.setAttribute('aria-label', `${pubMain.textContent} — ${pubSub.textContent}`);
+  };
+
+  /** The dialog after a local publish: also to an application of the dashboard? Resolves to the app or null. */
+  const askDashboard = async (r: OpenRec): Promise<{ id: string; name: string } | null> => {
+    const link = await api<{ link: { app: string; name: string } | null }>('GET', '/studio/api/dashboard').catch(() => ({ link: null }));
+    const dlg = el('dialog', { class: 'luna-dialog', 'aria-labelledby': 'dash-title' });
+    const select = el('select', { id: 'dash-app' });
+    apps.forEach((a) => select.append(el('option', { value: a.id }, a.name)));
+    if (link.link && apps.some((a) => a.id === link.link!.app)) select.value = link.link.app;
+    const go = el('button', { type: 'submit', value: 'go', class: 'primary' }, w.dashGo);
+    if (!apps.length) go.setAttribute('disabled', '');
+    const form = el(
+      'form',
+      { method: 'dialog' },
+      el('h2', { id: 'dash-title' }, w.dashTitle),
+      el('p', {}, fmt(w.dashText, r.kind === 'site' ? w.publishSite : r.name, dashHost(state.current || ''))),
+      apps.length ? el('label', { for: 'dash-app' }, w.dashApp) : el('p', { class: 'note' }, w.dashNoApps),
+      ...(apps.length ? [select, el('p', { class: 'note' }, w.dashNote)] : []),
+      el('div', { class: 'actions' }, el('button', { type: 'submit', value: 'skip', autofocus: '' }, w.dashSkip), go)
+    );
+    dlg.append(form);
+    document.body.append(dlg);
+    return new Promise((resolve) => {
+      dlg.addEventListener('close', () => {
+        const app = dlg.returnValue === 'go' ? apps.find((a) => a.id === select.value) : null;
+        dlg.remove();
+        resolve(app ? { id: app.id, name: app.name } : null);
+      });
+      dlg.showModal();
+    });
+  };
+
+  publishBtn.addEventListener('click', async () => {
+    const p = editor?.PagesManager;
+    const r = openRec;
+    if (!p || !r) return;
+    publishBtn.setAttribute('disabled', '');
+    try {
+      say(w.working);
+      await p.publish(r.id);
+      // Signed in to a dashboard, with the local folder open: an application there too, if confirmed.
+      if (isRemote || !state.current) return;
+      if (r.kind === 'page' && r.templateId) return say(w.dashEntry);
+      const app = await askDashboard(r);
+      if (!app) return;
+      say(w.working);
+      const rep = await api<{ records: Array<{ name: string; created: boolean; published: boolean }>; warnings: string[] }>('POST', '/studio/api/dashboard/publish', {
+        kind: r.kind,
+        id: r.id,
+        app: app.id,
+        name: app.name,
+      });
+      const added = rep.records.filter((x) => x.created).map((x) => x.name);
+      say(
+        fmt(w.dashDone, app.name, r.kind === 'site' ? w.publishSite : r.name) +
+          (added.length ? ' ' + fmt(w.dashAdded, added.join(', ')) : '') +
+          (rep.warnings.length ? ' ' + rep.warnings.join(' ') : ''),
+        !!rep.warnings.length
+      );
+    } catch (e) {
+      say(fmt(w.failed, (e as Error).message), true);
+    } finally {
+      publishBtn.toggleAttribute('disabled', !openRec);
+    }
+  });
+
   bar.append(
     el('span', { class: 'title' }, 'Luna Studio'),
     picker,
@@ -462,10 +700,9 @@ async function main(): Promise<void> {
     status,
     ...(mcpChip ? [mcpChip] : []),
     preview,
-    exportBtn,
-    ...(exportPagesBtn ? [exportPagesBtn] : []),
-    importBtn,
-    ...extra,
+    publishBtn,
+    exportMenu,
+    importMenu,
     signBtn,
     toggle(
       (['en', 'ru'] as const).map((l) => [l.toUpperCase(), l === 'ru' ? 'Русский' : 'English', l === lang, () => setPref('lang', l)]),
@@ -502,6 +739,18 @@ async function main(): Promise<void> {
     // The sign-in settings start from the application's Luna (its own services).
     auth: isRemote ? lunaServices((target as any).url) : {},
   });
+  // The publish button lives in the bar now: follow the open record, and hide the pages panel's own ▲.
+  editor.on('pages-manager:open pages-manager:change pages-manager:ready', () => void refreshPublish().catch(() => undefined));
+  editor.onReady(() => void refreshPublish().catch(() => undefined));
+  const hidePanelPublish = () => {
+    const b = [...document.querySelectorAll<HTMLButtonElement>('.gjsp-tools .gjsp-btn')].find((x) => x.textContent === '▲');
+    if (b) b.hidden = true;
+    return !!b;
+  };
+  if (!hidePanelPublish()) {
+    const mo = new MutationObserver(() => hidePanelPublish() && mo.disconnect());
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
 }
 
 /**

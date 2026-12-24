@@ -3,6 +3,7 @@ import type { Plugin } from 'vite';
 import { readArchive } from 'grapesjs-site-pages/archive';
 import { fail, HttpError, json, pathOf, queryOf, readBody, readJson, type Next, type Req, type Res } from './http';
 import { editorApi, previewHtml } from './localApi';
+import { publishToDashboard, readDashboardLink, writeDashboardLink } from './dashboardPublish';
 import { buildGhPagesZip } from './ghPagesExport';
 import { ContentStore, contentApi } from './contentStore';
 import { FormsStore, formsApi } from './formsStore';
@@ -187,6 +188,23 @@ export function createStudio(opts: StudioOptions): Studio {
       return json(res, 200, body);
     }
     if (p === '/studio/api/me' && method === 'GET') return json(res, 200, await remote.call('/studio/v1/me'));
+    // The application of the signed-in dashboard this folder publishes to (asked after a local publish).
+    if (p === '/studio/api/dashboard' && method === 'GET') {
+      const cur = await remote.account();
+      const link = readDashboardLink(store.dir);
+      return json(res, 200, { current: cur?.url || null, link: link && cur && link.url === cur.url ? link : null });
+    }
+    if (p === '/studio/api/dashboard/publish' && method === 'POST') {
+      const b = (await readJson(req)) || {};
+      const cur = await remote.account();
+      if (!cur) throw new HttpError(401, 'Sign in to a Luna dashboard first.');
+      const kinds = ['site', 'layout', 'template', 'page', 'component'];
+      if (!kinds.includes(b.kind) || typeof b.id !== 'string' || !b.id) throw new HttpError(400, 'Send the record: kind and id.');
+      if (typeof b.app !== 'string' || !/^[a-z0-9-]{1,64}$/i.test(b.app)) throw new HttpError(400, 'Choose the application.');
+      writeDashboardLink(store.dir, { url: cur.url, app: b.app, name: typeof b.name === 'string' && b.name ? b.name : b.app });
+      const report = await publishToDashboard(store, remote, b.app, b.kind, b.kind === 'site' ? 'site' : b.id);
+      return json(res, 200, report);
+    }
     if (p === '/studio/api/export.zip' && method === 'GET') {
       await store.flush();
       const name = (store.records.get('site')?.name || 'site').replace(/[^\w.-]+/g, '-') || 'site';

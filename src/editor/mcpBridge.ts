@@ -98,7 +98,6 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
       kind: r.kind || 'page',
       name: r.name,
       ...(r.slug != null ? { slug: r.slug } : {}),
-      ...(r.layoutId ? { layoutId: r.layoutId } : {}),
       ...(r.parentId ? { parentId: r.parentId } : {}),
       ...(r.position != null ? { position: r.position } : {}),
       ...(r.status ? { status: r.status } : {}),
@@ -161,32 +160,45 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
       async list_records() {
         const p = needPages();
         const active = p.getActiveId();
-        const order: Record<string, number> = { site: 0, layout: 1, template: 2, page: 3 };
+        const order: Record<string, number> = { page: 0, component: 1 };
+        // Pages and linked components only: layouts, templates and the site record are not part of a Luna site any more.
         return (await p.list())
-          .filter((r: any) => !r.templateId)
+          .filter((r: any) => (r.kind || 'page') in order && !r.templateId)
           .sort((a: any, b: any) => (order[a.kind || 'page'] - order[b.kind || 'page']) || (a.position ?? 0) - (b.position ?? 0))
           .map((r: any) => summary(r, active));
       },
       async open_record(q) {
         const p = needPages();
-        await record(q.id);
+        const r = await record(q.id);
+        if (!['page', 'component'].includes(r.kind || 'page')) throw new Error('Only pages and components are opened: see list_records.');
         await historySettled(p);
         await p.open(q.id);
         return { open: await current(), componentCount: wrapper().find('*').length };
       },
       async create_record(q) {
         const p = needPages();
-        const kind = q.kind || 'page';
-        if (kind !== 'page' && !(p.isRemote && p.isRemote())) throw new Error('Layouts and templates need the remote mode.');
-        const init: any = { name: q.name };
-        if (p.isRemote && p.isRemote()) {
-          init.kind = kind;
-          if (q.slug != null) init.slug = q.slug;
-          if (q.parentId !== undefined) init.parentId = q.parentId;
-          if (q.layoutId !== undefined) init.layoutId = q.layoutId;
-        }
+        const remote = !!(p.isRemote && p.isRemote());
         await historySettled(p);
-        const rec = await p.create(init);
+        let rec: any;
+        if (q.from) {
+          const src = await record(q.from);
+          if ((src.kind || 'page') !== 'page' || src.templateId) throw new Error('A page is created from another page.');
+          rec = await p.duplicate(q.from);
+          if (!rec) throw new Error('Could not copy ' + q.from);
+          const patch: any = { name: q.name };
+          if (q.slug != null) patch.slug = q.slug;
+          if (q.parentId !== undefined) patch.parentId = q.parentId;
+          if (remote) await p.update(rec.id, patch);
+          else await p.rename(rec.id, q.name);
+        } else {
+          const init: any = { name: q.name };
+          if (remote) {
+            init.kind = 'page';
+            if (q.slug != null) init.slug = q.slug;
+            if (q.parentId !== undefined) init.parentId = q.parentId;
+          }
+          rec = await p.create(init);
+        }
         if (p.getActiveId() !== rec.id) await p.open(rec.id);
         if (q.html != null) editor.setComponents(q.html);
         if (q.css != null) editor.Css.addRules(q.css);
@@ -196,11 +208,42 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
         const p = needPages();
         await record(q.id);
         const patch: any = {};
-        ['name', 'slug', 'parentId', 'layoutId', 'values'].forEach((k) => q[k] !== undefined && (patch[k] = q[k]));
+        ['name', 'slug', 'parentId', 'values'].forEach((k) => q[k] !== undefined && (patch[k] = q[k]));
         if (p.isRemote && p.isRemote()) await p.update(q.id, patch);
         else if (patch.name) await p.rename(q.id, patch.name);
         else throw new Error('Only the name can change outside the remote mode.');
         return summary(await record(q.id));
+      },
+      async save_component(q) {
+        const p = needPages();
+        const c = findComp(q.id);
+        if (!c || !c.parent()) throw new Error('Choose an element of the page (not the page itself).');
+        if (p.components.isInstance(c)) throw new Error('This is already a copy of a component.');
+        const rec = await p.components.save(c, String(q.name || '').trim() || 'Component');
+        if (!rec) throw new Error('Could not save the component.');
+        return { component: { id: rec.id, name: rec.name }, copy: editor.getSelected()?.getId() };
+      },
+      insert_component(q) {
+        const p = needPages();
+        const t = findComp(q.target);
+        const pos = q.position || 'append';
+        let parent = t;
+        let at: number | undefined;
+        if (pos === 'prepend') at = 0;
+        else if (pos === 'before' || pos === 'after') {
+          parent = t.parent();
+          if (!parent) throw new Error('The page itself has no before or after.');
+          at = t.index() + (pos === 'after' ? 1 : 0);
+        }
+        const copy = p.components.insert(q.componentId, parent, at);
+        if (!copy) throw new Error('No such component, or it is the one open: ' + q.componentId);
+        return { copy: copy.getId() };
+      },
+      detach_component(q) {
+        const p = needPages();
+        const c = p.components.detach(findComp(q.id));
+        if (!c) throw new Error('Not a copy of a component: ' + q.id);
+        return { detached: c.getId() };
       },
       async publish(q) {
         const p = needPages();

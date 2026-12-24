@@ -61,10 +61,23 @@ afterEach(async () => {
 describe('the MCP server', () => {
   it('lists the tools and tells Claude how to work', async () => {
     const names = (await client.listTools()).tools.map((t) => t.name);
-    for (const n of ['editor_status', 'list_records', 'open_record', 'create_record', 'update_record', 'publish', 'add_html', 'screenshot', 'set_device'])
+    for (const n of ['editor_status', 'list_records', 'open_record', 'create_record', 'update_record', 'publish', 'add_html', 'screenshot', 'set_device', 'save_component', 'insert_component', 'detach_component'])
       expect(names).toContain(n);
     expect(names).not.toContain('eval');
-    expect(client.getInstructions()).toMatch(/page-slot/);
+  });
+
+  it('knows pages and components only: no layouts, templates or site stylesheet', async () => {
+    const tools = (await client.listTools()).tools;
+    const ins = client.getInstructions() || '';
+    expect(ins).not.toMatch(/page-slot/);
+    expect(ins).toMatch(/never create them/);
+    const create: any = tools.find((t) => t.name === 'create_record')!.inputSchema;
+    expect(Object.keys(create.properties)).toEqual(expect.arrayContaining(['name', 'slug', 'parentId', 'from']));
+    expect(create.properties.kind).toBeUndefined();
+    expect(create.properties.layoutId).toBeUndefined();
+    const update: any = tools.find((t) => t.name === 'update_record')!.inputSchema;
+    expect(update.properties.layoutId).toBeUndefined();
+    for (const t of tools) expect(`${t.name}: ${t.description}`).not.toMatch(/\blayouts?\b|\btemplates?\b/i);
   });
 
   it('says how to connect when no editor is there', async () => {
