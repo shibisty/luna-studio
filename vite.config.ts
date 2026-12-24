@@ -1,5 +1,9 @@
 import { defineConfig } from 'vite';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { studioPlugin } from './src/server/studio';
+
+const pkg = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8'));
 
 const mcpEnv = (v?: string) => (!v || v === '0' ? null : /^\d+$/.test(v) && v !== '1' ? { port: Number(v) } : true);
 
@@ -10,6 +14,8 @@ const mcpEnv = (v?: string) => (!v || v === '0' ? null : /^\d+$/.test(v) && v !=
  */
 export default defineConfig(({ command }) => ({
   publicDir: 'public',
+  // The version in the app's footer.
+  define: { __STUDIO_VERSION__: JSON.stringify(pkg.version) },
   build: { outDir: 'dist/app', emptyOutDir: true },
   server: { port: 5174, host: '127.0.0.1' },
   plugins:

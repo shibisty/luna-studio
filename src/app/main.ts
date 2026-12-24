@@ -10,6 +10,9 @@ import { loadBundle, mount, previewTarget, TUI_SCRIPTS, TUI_STYLES, localized, R
  */
 
 declare const window: Window & Record<string, any>;
+/** package.json's version (vite.config.ts). */
+declare const __STUDIO_VERSION__: string;
+const VERSION = typeof __STUDIO_VERSION__ === 'string' ? __STUDIO_VERSION__ : '0.0.0';
 
 type Target = { mode: 'local' } | { mode: 'remote'; url: string; app: string; name: string };
 /** A running MCP server (a Claude chat) of any project; `mine`: of the project this tab shows. */
@@ -714,6 +717,17 @@ async function main(): Promise<void> {
     )
   );
   if (state.edited.length && !isRemote) say(fmt(w.editedOutside, state.edited.length));
+
+  /* ---- the footer: the version and where the editor works ---- */
+  const foot = document.getElementById('foot');
+  if (foot) {
+    const where = isRemote ? `${remoteName} · ${(target as Extract<Target, { mode: 'remote' }>).url}` : state.dir;
+    foot.append(
+      el('span', { class: 'version', title: 'luna-studio' }, `Luna Studio ${VERSION}`),
+      el('span', { class: 'spacer' }),
+      el('span', { class: 'where', title: where }, where)
+    );
+  }
 
   /* ---- the editor ---- */
   await loadBundle('/editor');

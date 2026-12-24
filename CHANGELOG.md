@@ -36,6 +36,8 @@
   and the MCP chip show them; `editor_status` says the chat's port.
 
 ### Editor
+- A footer under the editor: the luna-studio version, and the folder or the
+  application (and its dashboard) the editor works on.
 - Every control of the bar has the same height.
 - Native lists (`<select>`) in the dark theme: the plugins coloured their
   options dark on the dark popup; they now take the theme's colours.
