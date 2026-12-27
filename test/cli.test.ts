@@ -71,6 +71,10 @@ describe('lunastudio new', () => {
     // A site folder stays itself, and so does a folder that is neither.
     expect((await siteFolderOf(path.join(dir, 'site'), null)).dir).toBe(path.join(dir, 'site'));
     expect((await siteFolderOf(path.join(tmp, 'empty'), null)).dir).toBe(path.join(tmp, 'empty'));
+    // An empty site made in the project's folder by an older start does not hide the project's.
+    await writeFile(path.join(dir, 'manifest.json'), '{"format":"grapesjs-pages-archive","version":1,"records":[]}');
+    expect((await siteFolderOf(dir, null)).dir).toBe(path.join(dir, 'site'));
+    await rm(path.join(dir, 'manifest.json'));
     await main(['export', path.join(tmp, 'shop.zip'), '--site', dir]);
     expect(existsSync(path.join(dir, 'manifest.json'))).toBe(false);
     expect(readArchive(new Uint8Array(await readFile(path.join(tmp, 'shop.zip')))).records.some((x) => x.kind === 'page')).toBe(true);

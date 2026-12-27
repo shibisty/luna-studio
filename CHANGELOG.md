@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2 (2026-12-27)
+
+### Fixed
+- A project's folder opens the project's site even when an empty site was made in that folder by
+  a start of an older version (its `manifest.json` no longer hides `site/`).
+
 ## 0.7.1 (2026-12-27)
 
 ### Fixed

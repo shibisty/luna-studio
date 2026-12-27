@@ -186,15 +186,17 @@ export async function runningStudio(site: string): Promise<{ pid: number; url: s
 /* ---------------- commands ---------------- */
 
 /**
- * A folder given on the command line: a project's folder (lunastudio.json, no
- * manifest.json) means its site folder, so `start C:\\sites\\shop` opens the
+ * A folder given on the command line: a project's folder (lunastudio.json)
+ * means its site folder, so `start C:\\sites\\shop` opens the
  * site instead of making an empty one next to it.
  */
 export async function siteFolderOf(arg: string, project: Project | null): Promise<{ dir: string; project: Project | null }> {
   const a = path.resolve(arg);
-  if (!existsSync(path.join(a, 'manifest.json')) && existsSync(path.join(a, CONFIG_FILE))) {
+  if (existsSync(path.join(a, CONFIG_FILE))) {
     const p = await findProject(a);
-    if (p) return { dir: siteDir(p), project: p };
+    // The project's site wins when it has one, even if an empty site was made here by mistake
+    // (a start on this folder before 0.7.1); a project folder without a site yet gets its site folder.
+    if (p && (existsSync(path.join(siteDir(p), 'manifest.json')) || !existsSync(path.join(a, 'manifest.json')))) return { dir: siteDir(p), project: p };
   }
   return { dir: a, project };
 }
