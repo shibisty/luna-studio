@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.3 (2026-12-27)
+
+### Fixed
+- The studio itself takes a project's folder for its site folder, not only the CLI: `npm run dev`
+  of luna-studio (`STUDIO_DIR`, `./site` by default), scripts that call `start()` /
+  `createStudio()` and the CLI all open the project's `site/`.
+
 ## 0.7.2 (2026-12-27)
 
 ### Fixed

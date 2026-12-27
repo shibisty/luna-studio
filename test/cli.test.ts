@@ -7,6 +7,7 @@ import { readArchive } from 'grapesjs-site-pages/archive';
 import { main, parseArgs, runningStudio, siteFolderOf } from '../src/server/commands';
 import { createProject, findProject, packageName, siteDir } from '../src/server/project';
 import { SiteStore } from '../src/server/siteStore';
+import { createStudio } from '../src/server/studio';
 
 let tmp: string;
 let output: string;
@@ -74,6 +75,14 @@ describe('lunastudio new', () => {
     // An empty site made in the project's folder by an older start does not hide the project's.
     await writeFile(path.join(dir, 'manifest.json'), '{"format":"grapesjs-pages-archive","version":1,"records":[]}');
     expect((await siteFolderOf(dir, null)).dir).toBe(path.join(dir, 'site'));
+    await rm(path.join(dir, 'manifest.json'));
+    // The studio itself (npm run dev, scripts) does the same.
+    await writeFile(path.join(dir, 'manifest.json'), '{"format":"grapesjs-pages-archive","version":1,"records":[]}');
+    const studio = createStudio({ dir, saveDelay: 0, credentials: path.join(tmp, 'creds.json') });
+    await studio.ready;
+    expect(studio.store.dir).toBe(path.join(dir, 'site'));
+    expect(studio.store.list('page').map((r) => r.name)).toEqual(['Home']);
+    await studio.store.flush();
     await rm(path.join(dir, 'manifest.json'));
     await main(['export', path.join(tmp, 'shop.zip'), '--site', dir]);
     expect(existsSync(path.join(dir, 'manifest.json'))).toBe(false);

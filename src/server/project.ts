@@ -5,7 +5,7 @@
  * commands find the nearest `lunastudio.json` upwards from the working
  * directory.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -63,6 +63,26 @@ export async function findProject(dir: string = process.cwd()): Promise<Project 
 
 /** The site folder of a project. */
 export const siteDir = (p: Project): string => path.resolve(p.root, p.config.site || 'site');
+
+/**
+ * The site folder a given folder stands for: a project's folder (it has
+ * lunastudio.json) means the project's site folder, when that has a site
+ * or the given folder has none (an empty site made there by an older
+ * studio must not hide the project's); any other folder is itself.
+ */
+export function siteFolder(dir: string): string {
+  const a = path.resolve(dir);
+  const file = path.join(a, CONFIG_FILE);
+  if (!existsSync(file)) return a;
+  try {
+    const config = JSON.parse(readFileSync(file, 'utf8')) as ProjectConfig;
+    const site = path.resolve(a, (config && typeof config.site === 'string' && config.site) || 'site');
+    if (site !== a && (existsSync(path.join(site, 'manifest.json')) || !existsSync(path.join(a, 'manifest.json')))) return site;
+  } catch {
+    /* a broken lunastudio.json: the folder itself */
+  }
+  return a;
+}
 
 /** An npm package name from a folder name. */
 export function packageName(name: string): string {

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { Plugin } from 'vite';
 import { importProject, packProject } from './projectArchive';
+import { siteFolder } from './project';
 import { fail, HttpError, json, pathOf, queryOf, readBody, readJson, type Next, type Req, type Res } from './http';
 import { editorApi, previewHtml } from './localApi';
 import { publishToDashboard, readDashboardLink, writeDashboardLink } from './dashboardPublish';
@@ -103,9 +104,11 @@ export interface Studio {
 }
 
 export function createStudio(opts: StudioOptions): Studio {
-  const store = new SiteStore(path.resolve(opts.dir), { saveDelay: opts.saveDelay });
-  const forms = new FormsStore(path.resolve(opts.dir));
-  const content = new ContentStore(path.resolve(opts.dir));
+  // A project's folder means its site folder (a dev server, a script or the CLI given the project).
+  const dir = siteFolder(opts.dir);
+  const store = new SiteStore(dir, { saveDelay: opts.saveDelay });
+  const forms = new FormsStore(dir);
+  const content = new ContentStore(dir);
   const remote = new Remote(opts.credentials, opts.fetch);
   const dashboard = opts.dashboard ? normalizeDashboard(opts.dashboard) : DEFAULT_DASHBOARD;
   const doFetch = opts.fetch || globalThis.fetch.bind(globalThis);
