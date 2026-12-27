@@ -185,12 +185,28 @@ export async function runningStudio(site: string): Promise<{ pid: number; url: s
 
 /* ---------------- commands ---------------- */
 
+/**
+ * A folder given on the command line: a project's folder (lunastudio.json, no
+ * manifest.json) means its site folder, so `start C:\\sites\\shop` opens the
+ * site instead of making an empty one next to it.
+ */
+export async function siteFolderOf(arg: string, project: Project | null): Promise<{ dir: string; project: Project | null }> {
+  const a = path.resolve(arg);
+  if (!existsSync(path.join(a, 'manifest.json')) && existsSync(path.join(a, CONFIG_FILE))) {
+    const p = await findProject(a);
+    if (p) return { dir: siteDir(p), project: p };
+  }
+  return { dir: a, project };
+}
+
 async function cmdStart(argv: string[], project: Project | null): Promise<void> {
   const { args, opts } = parseArgs(argv, ['port', 'host', 'dashboard', 'mcp-port'], ['open', 'mcp']);
   if (opts.help) return void out(COMMAND_HELP.start);
   if (args.length > 1) throw new Error('start takes one folder');
+  const given = args[0] ? await siteFolderOf(args[0], project) : null;
+  if (given) project = given.project;
   const c = project?.config || {};
-  const dir = args[0] ? path.resolve(args[0]) : project ? siteDir(project) : path.resolve('site');
+  const dir = given ? given.dir : project ? siteDir(project) : path.resolve('site');
   let mcp: StudioOptions['mcp'] = c.mcp ?? null;
   if (opts['mcp-port'] !== undefined) mcp = { ...(typeof mcp === 'object' && mcp ? mcp : {}), port: portOf(opts['mcp-port'], 'mcp-port', 1) };
   else if (opts.mcp === true) mcp = mcp || true;
@@ -306,7 +322,7 @@ async function cmdMcp(argv: string[], project: Project | null): Promise<void> {
   let target: McpProject | null;
   if (app) target = await appProject(String(app), (opts.dashboard as string) ?? project?.config.dashboard);
   else {
-    const site = typeof opts.site === 'string' ? path.resolve(opts.site) : project ? siteDir(project) : existsSync(path.resolve('site')) ? path.resolve('site') : null;
+    const site = typeof opts.site === 'string' ? (await siteFolderOf(opts.site, project)).dir : project ? siteDir(project) : existsSync(path.resolve('site')) ? path.resolve('site') : null;
     target = site ? { kind: 'site', site } : null;
   }
   const { serveMcp } = await import('../mcp/stdio');
@@ -325,7 +341,7 @@ async function cmdMcp(argv: string[], project: Project | null): Promise<void> {
 }
 
 async function siteFor(opts: Record<string, string | boolean>, project: Project | null): Promise<string> {
-  const dir = typeof opts.site === 'string' ? path.resolve(opts.site) : project ? siteDir(project) : path.resolve('site');
+  const dir = typeof opts.site === 'string' ? (await siteFolderOf(opts.site, project)).dir : project ? siteDir(project) : path.resolve('site');
   if (!existsSync(path.join(dir, 'manifest.json'))) throw new Error(`${dir} is not a site folder (no manifest.json)`);
   return dir;
 }
@@ -376,7 +392,7 @@ async function cmdImport(argv: string[], project: Project | null): Promise<void>
   const { args, opts } = parseArgs(argv, ['site'], []);
   if (opts.help) return void out(COMMAND_HELP.import);
   if (args.length !== 1) throw new Error('import takes one archive (see lunastudio help import)');
-  const dir = typeof opts.site === 'string' ? path.resolve(opts.site) : project ? siteDir(project) : path.resolve('site');
+  const dir = typeof opts.site === 'string' ? (await siteFolderOf(opts.site, project)).dir : project ? siteDir(project) : path.resolve('site');
   const running = await runningStudio(dir);
   if (running) throw new Error(`the studio at ${running.url} has this site open: stop it first, or use Import ZIP in the editor`);
   const bytes = new Uint8Array(await fs.readFile(args[0]));

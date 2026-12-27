@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { readArchive } from 'grapesjs-site-pages/archive';
-import { main, parseArgs, runningStudio } from '../src/server/commands';
+import { main, parseArgs, runningStudio, siteFolderOf } from '../src/server/commands';
 import { createProject, findProject, packageName, siteDir } from '../src/server/project';
 import { SiteStore } from '../src/server/siteStore';
 
@@ -60,6 +60,20 @@ describe('lunastudio new', () => {
     await store.load();
     expect(store.records.get('site')!.name).toBe('Brew & Co');
     expect(store.list('page').map((r) => [r.name, r.slug])).toEqual([['Home', '/']]);
+  });
+
+  it('takes a project folder for its site folder (start, export, import)', async () => {
+    const dir = path.join(tmp, 'shop');
+    await main(['new', dir, '--no-install']);
+    const r = await siteFolderOf(dir, null);
+    expect(r.dir).toBe(path.join(dir, 'site'));
+    expect(r.project!.root).toBe(dir);
+    // A site folder stays itself, and so does a folder that is neither.
+    expect((await siteFolderOf(path.join(dir, 'site'), null)).dir).toBe(path.join(dir, 'site'));
+    expect((await siteFolderOf(path.join(tmp, 'empty'), null)).dir).toBe(path.join(tmp, 'empty'));
+    await main(['export', path.join(tmp, 'shop.zip'), '--site', dir]);
+    expect(existsSync(path.join(dir, 'manifest.json'))).toBe(false);
+    expect(readArchive(new Uint8Array(await readFile(path.join(tmp, 'shop.zip')))).records.some((x) => x.kind === 'page')).toBe(true);
   });
 
   it('refuses a folder with something in it', async () => {

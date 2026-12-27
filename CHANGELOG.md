@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.1 (2026-12-27)
+
+### Fixed
+- `lunastudio start <folder>` with a project's folder (the one with `lunastudio.json`) opened an
+  empty new site there instead of the project's site (`site/`); `--site <folder>` of `export`,
+  `import` and the other commands too. A project's folder now means its site folder, with the
+  project's port and MCP settings.
+
 ## 0.7.0 (2026-12-27)
 
 ### Site archive: the whole project
