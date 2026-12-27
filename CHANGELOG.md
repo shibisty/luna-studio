@@ -1,9 +1,6 @@
 # Changelog
 
-## 0.6.0 (2026-12-27)
-
-Needs luna-pages with `app/seo` for the same on published sites; with an older
-one the editor works as before, the site gets neither the marks nor the files.
+## 0.7.0 (2026-12-27)
 
 ### Site archive: the whole project
 
@@ -18,7 +15,7 @@ one the editor works as before, the site gets neither the marks nor the files.
   the same. `lunastudio export` / `import` too.
 - The Export and Import menus open above the editor (they were under its toolbar).
 
-
+### Carbon footprint badge (grapesjs-co2)
 
 - A new block, **Carbon footprint** (Extra): a badge with the CO₂e of a page view,
   calculated with CO2.js (Sustainable Web Design model) and rated A+…F. In the editor it shows
@@ -66,6 +63,11 @@ one the editor works as before, the site gets neither the marks nor the files.
 - Export ▾ → React app… (a dialog: name, PWA), and
   `lunastudio export --react [folder|file.zip] [--pwa]`; into a folder a
   second export rewrites `src/luna/` only.
+
+## 0.6.0 (2026-12-26)
+
+Needs luna-pages with `app/seo` for the same on published sites; with an older
+one the editor works as before, the site gets neither the marks nor the files.
 
 ### Schema.org, Open Graph, icons, files for crawlers and AI
 - grapesjs-site-pages 2.17: semantic components (blocks "Schema.org"; in the
