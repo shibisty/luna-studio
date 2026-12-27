@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.4 (2026-12-27)
+
+### Import of a project archive into an application
+- Import → Site archive (ZIP) in an application (signed in to a dashboard) with a studio's project
+  archive now brings everything, not only the designs as drafts: the storage (templates,
+  languages, the pages' data — under the ids the pages have there), the forms, and it publishes
+  what was published in the archive (the site's CSS first, then layouts, components, templates,
+  pages), as Publish to the dashboard does. The editor imports the designs, the studio's server
+  the rest (`POST /studio/api/app-import`). What luna-pages says on publishing (scripts left
+  out without custom code) is shown. A designs-only archive goes through the old dialog.
+
 ## 0.7.3 (2026-12-27)
 
 ### Fixed

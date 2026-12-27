@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { Plugin } from 'vite';
-import { importProject, packProject } from './projectArchive';
+import { importProject, packProject, projectInfo } from './projectArchive';
+import { projectToApp } from './projectToApp';
 import { siteFolder } from './project';
 import { fail, HttpError, json, pathOf, queryOf, readBody, readJson, type Next, type Req, type Res } from './http';
 import { editorApi, previewHtml } from './localApi';
@@ -213,6 +214,16 @@ export function createStudio(opts: StudioOptions): Studio {
       writeDashboardLink(store.dir, { url: cur.url, app: b.app, name, ...(old && old.url === cur.url && old.app === b.app && old.settings ? { settings: old.settings, ...(old.icons ? { icons: old.icons } : {}) } : {}) });
       const report = await publishToDashboard(store, remote, b.app, b.kind, b.kind === 'site' ? 'site' : b.id, content);
       return json(res, 200, report);
+    }
+    // A project archive into an application, after the editor imported its designs there:
+    // its storage, forms, and publishing what was published (src/server/projectToApp.ts).
+    if (p === '/studio/api/app-import' && method === 'POST') {
+      const app = new URLSearchParams((req.url || '').split('?')[1] || '').get('app') || '';
+      if (!/^[a-z0-9-]{1,64}$/i.test(app)) throw new HttpError(400, 'Choose the application.');
+      if (!(await remote.account())) throw new HttpError(401, 'Sign in to a Luna dashboard first.');
+      const bytes = new Uint8Array(await readBody(req, 256 * 1024 * 1024));
+      if (!projectInfo(bytes)) throw new HttpError(422, 'Not a project archive (Export → Site archive of a studio).');
+      return json(res, 200, await projectToApp(remote, app, bytes));
     }
     if (p === '/studio/api/export.zip' && method === 'GET') {
       await store.flush();

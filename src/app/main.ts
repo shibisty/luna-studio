@@ -43,6 +43,8 @@ const UI = {
     exportZipHintApp: 'The designs: pages, layouts, templates, the site. A Luna dashboard or a studio imports it.',
     importZipHintApp: 'Replace the designs with an archive’s (Export → Site archive).',
     exportZipDone: '%s is downloaded.',
+    importAppConfirm: 'Import %s into %s? Its pages, templates, storage and forms replace the application’s of the same names, and what was published in it is published here.',
+    importAppDone: 'Imported: %s records, %s storage templates, %s storage entries, %s forms; %s published.',
     importZipConfirm: 'Replace this folder\u2019s site with %s? The pages, templates, storage, forms and data records are replaced; files with the same names are overwritten.',
     importZipDone: 'Imported: %s records, %s files. Opening the site again…',
     importZip: 'Site archive (ZIP)…',
@@ -122,6 +124,8 @@ const UI = {
     exportZipHintApp: 'Дизайн: страницы, макеты, шаблоны, сайт. Его импортирует дашборд Luna или студия.',
     importZipHintApp: 'Заменить дизайн дизайном из архива (Экспорт → Архив сайта).',
     exportZipDone: '%s скачан.',
+    importAppConfirm: 'Импортировать %s в %s? Страницы, шаблоны, хранилище и формы заменят одноимённые в приложении, а то, что было в архиве опубликовано, опубликуется здесь.',
+    importAppDone: 'Импортировано: записей %s, шаблонов хранилища %s, записей хранилища %s, форм %s; опубликовано %s.',
     importZipConfirm: 'Заменить сайт этой папки архивом %s? Страницы, шаблоны, хранилище, формы и записи данных будут заменены, файлы с теми же именами перезаписаны.',
     importZipDone: 'Импортировано: записей %s, файлов %s. Открываю сайт заново…',
     importZip: 'Архив сайта (ZIP)…',
@@ -532,8 +536,47 @@ async function main(): Promise<void> {
     });
     input.click();
   };
+  // An application: a studio's project archive brings its storage, forms and published state too
+  // (the editor imports the designs, the studio's server the rest); a designs-only archive goes
+  // through the plugin's own dialog, as before.
+  const importToApp = () => {
+    const input = el('input', { type: 'file', accept: '.zip,application/zip' }) as HTMLInputElement;
+    input.addEventListener('change', async () => {
+      const file = input.files?.[0];
+      if (!file || !editor) return;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // Zip names are stored as they are: the project marker is found without unpacking.
+      if (!new TextDecoder('latin1').decode(bytes).includes('studio-project.json')) {
+        editor.runCommand('pages-manager:import');
+        return;
+      }
+      if (!window.confirm(fmt(w.importAppConfirm, file.name, remoteName))) return;
+      say(w.working);
+      try {
+        const rep = await editor.PagesManager.importArchive(bytes, { mode: 'replace', site: true });
+        const r = await api<{ published: number; templates: number; entries: number; forms: number; warnings: string[]; errors: string[] }>(
+          'POST',
+          `/studio/api/app-import?app=${encodeURIComponent((target as any).app)}`,
+          bytes
+        );
+        const errs = [...rep.errors.map((e: any) => `${e.name}: ${e.error}`), ...r.errors];
+        // What luna-pages said on publishing (e.g. scripts left out without custom code), once each.
+        const notes = [...new Set(r.warnings.map((x) => x.replace(/^[^:]*: /, '')))];
+        say(
+          fmt(w.importAppDone, rep.created + rep.updated, r.templates, r.entries, r.forms, r.published) +
+            (notes.length ? ' ' + notes.join(' ') : '') +
+            (errs.length ? ' ' + fmt(w.failed, errs.join('; ')) : ''),
+          !!errs.length
+        );
+        if (!errs.length && !notes.length) setTimeout(() => window.location.reload(), 1200);
+      } catch (e) {
+        say(fmt(w.failed, (e as Error).message), true);
+      }
+    });
+    input.click();
+  };
   const exportZip = () => (isRemote ? editor?.runCommand('pages-manager:export') : void exportProject());
-  const importZip = () => (isRemote ? editor?.runCommand('pages-manager:import') : importProject());
+  const importZip = () => (isRemote ? importToApp() : importProject());
   // Local folder only: the published pages as flat .html files + one style.css (and a CNAME, for
   // a custom domain) — ready to drop into a GitHub Pages repo. Unlike "Export ZIP" (the designs,
   // for working on them elsewhere), this has only what a publish already produced.
