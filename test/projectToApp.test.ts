@@ -40,6 +40,7 @@ function fakeApp(existing: Array<{ id: string; slug: string }> = []) {
         recs.set(key, next);
         return { status: 200, body: next, version: next.version };
       }
+      if (service === 'files' && method === 'POST') return { status: 201, body: { url: `https://files.test/f${calls.length}` }, version: null };
       if (method === 'POST' && rest.endsWith('/publish')) {
         const cur = recs.get(key) || {};
         recs.set(key, { ...cur, published: opts.body ?? true, version: (cur.version || 0) + 1 });
@@ -60,8 +61,9 @@ describe('a project archive into an application', () => {
     store.put('page', ID(1), { name: 'Home', slug: '/', data: null }, null);
     store.publish('page', ID(1), { html: '<h1>Hi</h1>', css: 'h1{color:red}' }, null);
     store.put('page', ID(2), { name: 'Post', slug: '/blog/post', data: null }, null);
-    store.publish('page', ID(2), { html: '<h1 data-field="title"></h1>', css: '' }, null);
+    store.publish('page', ID(2), { html: `<h1 data-field="title"></h1><img src="data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="9" height="9"/></svg>').toString('base64')}">`, css: '' }, null);
     store.put('page', ID(3), { name: 'Draft', slug: '/draft', data: null }, null);
+    store.putSite({ name: 'site', data: { scripts: { libraries: [{ enabled: true, files: [{ url: 'https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/solid.min.css', type: 'css' }] }] } } }, null);
     store.publish('site', 'site', { html: '', css: 'body{font-family:Inter}' }, null);
     await store.flush();
     const content = new ContentStore(dir);
@@ -80,9 +82,10 @@ describe('a project archive into an application', () => {
     expect(r.errors).toEqual([]);
     expect(r).toMatchObject({ templates: 1, entries: 1, forms: 1 });
     // The site's CSS is published, and the published pages; the draft is not.
-    expect(recs.get('/editor/site').published).toMatchObject({ css: 'body{font-family:Inter}' });
+    expect(recs.get('/editor/site').published.css).toBe('@import url("https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.2/css/solid.min.css");\nbody{font-family:Inter}');
     expect(recs.get(`/editor/pages/${ID(1)}`).published).toMatchObject({ html: '<h1>Hi</h1>', css: 'h1{color:red}' });
-    expect(recs.get(`/editor/pages/${ID(9)}`).published).toMatchObject({ html: '<h1 data-field="title"></h1>' });
+    // The SVG kept in the page became a file of the application.
+    expect(recs.get(`/editor/pages/${ID(9)}`).published.html).toMatch(/^<h1 data-field="title"><\/h1><img src="https:\/\/files\.test\/f\d+">$/);
     expect(recs.get(`/editor/pages/${ID(3)}`)?.published).toBeUndefined();
     // Storage under the id the page has there, published.
     expect(recs.get('/content/templates/tpl')).toMatchObject({ name: 'Blog post' });

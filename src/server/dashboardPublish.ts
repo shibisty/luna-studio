@@ -25,6 +25,7 @@ import { HttpError } from './http';
 import { wire } from './localApi';
 import type { Remote } from './remote';
 import { iconsToFiles } from './siteFiles';
+import { AssetFiles, libraryImports, withImports } from './publishAssets';
 import type { Kind, Rec, SiteStore } from './siteStore';
 
 export interface DashboardLink {
@@ -79,6 +80,20 @@ export async function publishToDashboard(store: SiteStore, remote: Remote, app: 
   }
   if (kind !== 'site' && !local.published) throw new HttpError(422, 'Publish it here first.');
 
+  /** A public file of the application (luna-files); the same content is found there, not uploaded again. */
+  const upload = async (name: string, bytes: Uint8Array, mime: string): Promise<string> => {
+    const fd = new FormData();
+    fd.append('visibility', 'public');
+    fd.append('rename', '1');
+    fd.append('dedupe', '1');
+    fd.append('file', new Blob([new Uint8Array(bytes)], { type: mime }), name);
+    const r = await remote.appRequest(app, 'files', 'POST', '/files', { body: fd });
+    if (!r.body?.url) throw new HttpError(502, `The application did not keep ${name}.`);
+    return String(r.body.url);
+  };
+  // Images in the pages (data: URLs, the folder's files) become the application's files.
+  const assets = new AssetFiles(store.dir, upload);
+
   /**
    * The site's SEO settings go along with whatever is published: the pages'
    * head, robots.txt and the sitemap there are made from them. A setting
@@ -98,16 +113,7 @@ export async function publishToDashboard(store: SiteStore, remote: Remote, app: 
     // Icons kept in the folder become files of the application; the ones already there are found by their content.
     const hash = createHash('sha256').update(JSON.stringify(mine['favicon.icons'] ?? null)).digest('hex').slice(0, 24);
     if (link?.icons === hash && last['favicon.icons']) mine['favicon.icons'] = last['favicon.icons'];
-    const ready = await iconsToFiles(mine, async (name, bytes, mime) => {
-      const fd = new FormData();
-      fd.append('visibility', 'public');
-      fd.append('rename', '1');
-      fd.append('dedupe', '1');
-      fd.append('file', new Blob([new Uint8Array(bytes)], { type: mime }), name);
-      const r = await remote.appRequest(app, 'files', 'POST', '/files', { body: fd });
-      if (!r.body?.url) throw new HttpError(502, `The application did not keep ${name}.`);
-      return String(r.body.url);
-    });
+    const ready = await iconsToFiles(mine, upload);
     for (const k of new Set([...Object.keys(ready), ...Object.keys(last)])) {
       const v = ready[k];
       if (same(v, theirs[k])) {
@@ -136,7 +142,9 @@ export async function publishToDashboard(store: SiteStore, remote: Remote, app: 
   if (kind === 'site') {
     const cur = await api('GET', '/site');
     const sent = store.lastPublish.get('site:site');
-    const out = await api('POST', '/site/publish', { body: { css: sent?.css ?? local.published?.css ?? '', data: local.data ?? null }, ifMatch: cur.version });
+    // The site's style libraries (fonts, icons) as @import: luna-pages keeps <link>s only with custom code.
+    const css = withImports(await assets.rewrite(sent?.css ?? local.published?.css ?? ''), libraryImports(local.data));
+    const out = await api('POST', '/site/publish', { body: { css, data: await assets.rewriteData(local.data ?? null) }, ifMatch: cur.version });
     report.records.push({ kind, name: local.name || 'site', id: 'site', created: false, published: true });
     report.warnings.push(...((out.body?.warnings as string[]) || []));
     return report;
@@ -228,7 +236,7 @@ export async function publishToDashboard(store: SiteStore, remote: Remote, app: 
     const dataOf = k === 'page' ? await ref('page', r.data_of) : null;
 
     const w = wire(r, true) as Record<string, any>;
-    const body: Record<string, unknown> = { name: w.name, data: w.data ?? null };
+    const body: Record<string, unknown> = { name: w.name, data: await assets.rewriteData(w.data ?? null) };
     if (k === 'page') Object.assign(body, { slug: w.slug, layout_id: layoutId, parent_id: parentId, data_of: dataOf, position: w.position ?? 0, values: w.values || {} });
     if (k === 'template') Object.assign(body, { fields: w.fields || [], ...(layoutId ? { layout_id: layoutId } : {}) });
     const rid = there?.id || r.id;
@@ -238,7 +246,8 @@ export async function publishToDashboard(store: SiteStore, remote: Remote, app: 
     let published = false;
     if (publish && r.published) {
       const sent = store.lastPublish.get(`${k}:${r.id}`);
-      const pub = sent?.html !== undefined ? sent : { html: r.published.html ?? '', css: r.published.css ?? '' };
+      const raw = sent?.html !== undefined ? sent : { html: r.published.html ?? '', css: r.published.css ?? '' };
+      const pub = { ...raw, html: await assets.rewrite(raw.html ?? ''), css: await assets.rewrite(raw.css ?? '') };
       const out = await api('POST', `/${COLL[k]}/${encodeURIComponent(rid)}/publish`, { body: pub, ifMatch: put.version });
       found.set(r.id, { id: rid, version: out.version });
       published = true;

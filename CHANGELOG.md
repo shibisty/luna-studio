@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.5 (2026-12-27)
+
+### Publishing to a dashboard: images and icon fonts
+- Images kept in the pages (`data:` URLs — luna-pages drops SVG ones) and the folder's images
+  named by a relative path (`images/logo.png`) become public files of the application
+  (luna-files) on publishing, and the pages and their projects name those addresses; the same
+  content is uploaded once. Publish to the dashboard and Import of a project archive both do it.
+- The site's style libraries (grapesjs-scripts: fonts, Font Awesome…) go into the site's CSS as
+  `@import`: luna-pages keeps a page's `<link>`s only with custom code. Font Awesome needs
+  luna-pages 0.5.2, which lets its stylesheets be imported.
+
 ## 0.7.4 (2026-12-27)
 
 ### Import of a project archive into an application
