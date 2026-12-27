@@ -8,7 +8,9 @@ import { existsSync, rmSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readArchive } from 'grapesjs-site-pages/archive';
+import { importProject, packProject } from './projectArchive';
 import { SiteStore } from './siteStore';
+import { exportReact, exportReactZip, writeReactProject } from '../export/react';
 import { mcpConfig, type StudioOptions } from './studio';
 import { listMcpRuns, projectLabel, projectPort, sameProject, type McpProject, type McpRun } from './mcpPort';
 import { createProject, findProject, siteDir, type Project, CONFIG_FILE } from './project';
@@ -25,6 +27,7 @@ Usage
   lunastudio start [folder] [opts]   the editor at http://localhost:5174
   lunastudio mcp [options]           Claude's MCP server on stdio (Claude Code starts it)
   lunastudio export [file.zip]       the site as an archive a Luna dashboard imports
+  lunastudio export --react [folder] the site as a React app (SSR, Redux, Node or Deno)
   lunastudio import <file.zip>       replace the site's designs with an archive's
   lunastudio help [command]          more about a command
 
@@ -92,12 +95,29 @@ Options
   --site <dir>   the site folder (default: the project's, or ./site)
   --port <n>     a fixed WebSocket port (default: the project's, GJS_MCP_PORT, or the site's own)
   --token <t>    a token the editor must send (default: the project's or GJS_MCP_TOKEN)
+  --files <dirs> more folders upload_file may take files from (several: as in PATH;
+                 or mcp.files in ${CONFIG_FILE}, LUNA_STUDIO_FILES). The project's
+                 folder is always allowed. Uploaded files are public.
 `,
   export: `lunastudio export [file.zip] [--site <folder>]
+lunastudio export --react [folder | file.zip] [options]
 
 Writes the site as a grapesjs-pages archive (default <site name>-<date>.zip
 here); "-" writes it to stdout. A Luna dashboard imports it (Export / Import
 ZIP in the editor), and so does lunastudio import.
+
+With --react: the published pages as a React project — a route per page at
+its own address, rendered on the server (SSR) and taken over in the browser,
+Redux Toolkit with RTK Query for the content, a server for Node or Deno that
+forwards the content API to Luna with the project's key, Vite, TypeScript and
+tests (npm test). Into a folder (default ./<name>-react): a second export
+rewrites src/luna/ only and keeps your own files; or a .zip.
+
+Options (--react)
+  --pwa              installable, works offline (vite-plugin-pwa)
+  --name <name>      the npm package's name (default: the site's)
+  --pages-url <url>  luna-pages for .env.example (default: the dashboard's)
+  --key <pk_...>     the project's browser key for .env.example
 `,
   import: `lunastudio import <file.zip> [--site <folder>]
 
@@ -277,7 +297,7 @@ async function appProject(given: string, dashboard?: string): Promise<McpProject
 }
 
 async function cmdMcp(argv: string[], project: Project | null): Promise<void> {
-  const { opts } = parseArgs(argv, ['port', 'token', 'site', 'app', 'dashboard'], []);
+  const { opts } = parseArgs(argv, ['port', 'token', 'site', 'app', 'dashboard', 'files'], []);
   if (opts.help) return void process.stderr.write(COMMAND_HELP.mcp);
   const pm = project?.config.mcp;
   const fromProject = typeof pm === 'object' && pm ? pm : {};
@@ -294,6 +314,13 @@ async function cmdMcp(argv: string[], project: Project | null): Promise<void> {
     port: portOf(opts.port, 'port') ?? fromProject.port ?? undefined,
     token: (opts.token as string) ?? fromProject.token ?? undefined,
     project: target,
+    // Files are uploaded only from the project's folder and the ones the user named.
+    fileRoots: [
+      ...(project ? [project.root] : []),
+      ...(target?.kind === 'site' ? [target.site] : []),
+      ...(fromProject.files ?? []).map((f) => path.resolve(project!.root, f)),
+      ...[opts.files as string | undefined, process.env.LUNA_STUDIO_FILES].flatMap((s) => (s ? s.split(path.delimiter).filter(Boolean).map((f) => path.resolve(f)) : [])),
+    ].filter((f, i, a) => a.indexOf(f) === i),
   });
 }
 
@@ -304,16 +331,45 @@ async function siteFor(opts: Record<string, string | boolean>, project: Project 
 }
 
 async function cmdExport(argv: string[], project: Project | null): Promise<void> {
-  const { args, opts } = parseArgs(argv, ['site'], []);
+  const { args, opts } = parseArgs(argv, ['site', 'name', 'pages-url', 'key'], ['react', 'pwa']);
   if (opts.help) return void out(COMMAND_HELP.export);
   const store = new SiteStore(await siteFor(opts, project));
   await store.load();
-  const bytes = store.zip();
+  if (opts.react) return exportReactCommand(store, args, opts, project);
+  if (opts.pwa || opts.name || opts['pages-url'] || opts.key) throw new Error('--pwa, --name, --pages-url and --key go with --react');
+  const bytes = await packProject(store, `luna-studio ${VERSION}`);
   if (args[0] === '-') return void process.stdout.write(Buffer.from(bytes));
   const name = (store.records.get('site')?.name || 'site').replace(/[^\p{L}\p{N}._-]+/gu, '-') || 'site';
   const file = path.resolve(args[0] || `${name}-${new Date().toISOString().slice(0, 10)}.zip`);
   await fs.writeFile(file, bytes);
-  out(`${file} (${store.archiveRecords().length} records, ${bytes.length} bytes)\n`);
+  out(`${file} (${store.archiveRecords().length} records and the folder's content, forms and files; ${bytes.length} bytes)\n`);
+}
+
+/** `lunastudio export --react`: the React project into a folder or a ZIP. */
+async function exportReactCommand(store: SiteStore, args: string[], opts: Record<string, string | boolean>, project: Project | null): Promise<void> {
+  const siteName = store.records.get('site')?.name;
+  const name = typeof opts.name === 'string' ? opts.name : siteName && siteName !== 'site' ? siteName : project ? path.basename(project.root) : path.basename(path.dirname(store.dir));
+  const dashboard = project?.config.dashboard;
+  const pagesUrl = typeof opts['pages-url'] === 'string' ? opts['pages-url'] : dashboard && /\/\/dashboard\./.test(dashboard) ? dashboard.replace('//dashboard.', '//pages.') : undefined;
+  const o = { name, pwa: !!opts.pwa, pagesUrl, key: typeof opts.key === 'string' ? opts.key : undefined, studioVersion: VERSION };
+  const target = args[0];
+  if (target && target.toLowerCase().endsWith('.zip')) {
+    const { zip, report } = await exportReactZip(store, o);
+    await fs.writeFile(path.resolve(target), zip);
+    out(`${path.resolve(target)} (${zip.length} bytes)\n`);
+    return void printReport(report);
+  }
+  const r = await exportReact(store, o);
+  const pkg = JSON.parse(r.files['package.json'] as string).name as string;
+  const dir = path.resolve(target || `${pkg}-react`);
+  const { written, kept } = await writeReactProject(dir, r);
+  out(`${dir}: ${r.pages} pages, ${written.length} files written${kept.length ? `, ${kept.length} of yours kept (${kept.slice(0, 4).join(', ')}${kept.length > 4 ? ', …' : ''})` : ''}\n`);
+  printReport(r.report);
+  if (!kept.length) out(`\nNext:\n  cd ${path.relative(process.cwd(), dir) || '.'}\n  npm install\n  npm run dev     # http://localhost:3000\n  npm test\n`);
+}
+
+function printReport(report: string[]): void {
+  if (report.length) out(`\nNotes:\n${report.map((r) => `  - ${r}`).join('\n')}\n`);
 }
 
 async function cmdImport(argv: string[], project: Project | null): Promise<void> {
@@ -323,17 +379,17 @@ async function cmdImport(argv: string[], project: Project | null): Promise<void>
   const dir = typeof opts.site === 'string' ? path.resolve(opts.site) : project ? siteDir(project) : path.resolve('site');
   const running = await runningStudio(dir);
   if (running) throw new Error(`the studio at ${running.url} has this site open: stop it first, or use Import ZIP in the editor`);
-  let arc;
+  const bytes = new Uint8Array(await fs.readFile(args[0]));
   try {
-    arc = readArchive(new Uint8Array(await fs.readFile(args[0])));
+    readArchive(bytes);
   } catch (e) {
     throw new Error(`${args[0]}: not a site archive (${(e as Error).message})`);
   }
   const store = new SiteStore(dir, { saveDelay: 0 });
   await store.load();
-  const n = store.replaceAll(arc);
-  await store.flush();
-  out(`${dir}: ${n} records from ${path.basename(args[0])}\n`);
+  const r = await importProject(store, bytes);
+  const n = r.records;
+  out(`${dir}: ${n} records${r.files ? `, ${r.files} files (content, forms, records, images…)` : ''} from ${path.basename(args[0])}\n`);
 }
 
 function run(cmd: string, args: string[], cwd: string): Promise<number> {

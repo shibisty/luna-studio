@@ -265,8 +265,10 @@ describe('the editor contract over a folder', () => {
     expect(r.status).toBe(200);
     const files = unzipSync(new Uint8Array(await r.arrayBuffer()));
     const f = (n: string) => strFromU8(files[n]);
-    expect(Object.keys(files).sort()).toEqual(['account-settings.html', 'account.html', 'index.html', 'login.html', 'luna-auth.js', 'style.css']);
+    expect(Object.keys(files).sort()).toEqual(['account-settings.html', 'account.html', 'index.html', 'llms-full.txt', 'llms.txt', 'login.html', 'luna-auth.js', 'robots.txt', 'style.css']);
     expect(f('luna-auth.js')).toContain('luna-auth');
+    expect(f('llms-full.txt')).not.toContain('Secret settings');
+    expect(f('llms.txt')).not.toContain('account');
     // Only for signed-in visitors (also by the parent): the gate and the settings, never the body.
     expect(f('account.html')).toContain('<div data-luna-auth-gate="/account"></div>');
     expect(f('account.html')).not.toContain('Secret plan');

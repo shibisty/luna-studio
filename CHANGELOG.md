@@ -1,5 +1,111 @@
 # Changelog
 
+## 0.6.0 (2026-12-27)
+
+Needs luna-pages with `app/seo` for the same on published sites; with an older
+one the editor works as before, the site gets neither the marks nor the files.
+
+### Site archive: the whole project
+
+- Export → **Site archive (ZIP)** of a local folder now has the whole project, not only the designs:
+  storage templates, entries and languages (`content/`), forms (`forms/`), data records of
+  templates, and the other files of the folder (images, fonts, documents). It is still a design
+  archive: a Luna dashboard imports its designs and ignores the rest. Hidden files (other than
+  the records), `node_modules`, revisions, form submissions and the dashboard link stay out.
+- Import → **Site archive (ZIP)** brings all of it into another studio: designs, storage and forms
+  are replaced, files are written; the editor opens the site again. A designs-only archive (from a
+  dashboard) changes only the designs, as before. The pages panel's own Export / Import ZIP do
+  the same. `lunastudio export` / `import` too.
+- The Export and Import menus open above the editor (they were under its toolbar).
+
+
+
+- A new block, **Carbon footprint** (Extra): a badge with the CO₂e of a page view,
+  calculated with CO2.js (Sustainable Web Design model) and rated A+…F. In the editor it shows
+  the estimate of the page in the canvas; on the published page it measures what the visitor's
+  browser loaded and redraws itself. Green hosting is checked with the Green Web Foundation
+  (automatically by the site's domain, or set to yes / no per badge). Texts are templates:
+  `{co2}`, `{size}`, `{requests}`, `{rating}`; a card variant has a second line.
+- Badges are published without a script: luna-pages adds its `/runtime/co2.js` to pages that have
+  one; the preview, the GitHub Pages export (`co2.js` next to the pages) and the React export
+  (`src/luna/Co2.tsx`, the runtime loaded on the client, the badge kept as markup React does not
+  own) add the runtime the same way.
+- Claude (MCP): puts a badge into the shared footer of the sites it builds, unless you do not want
+  it; `get_co2_estimate` tells what the open page weighs and emits.
+
+### Accessibility widget on every site
+- grapesjs-accessibility 0.1 (our fork of grapesjs-all-in-one-accessibility):
+  the All in One Accessibility® widget, on by default. The universal-access
+  button opens its settings (on/off, button colour and position, US or EU
+  servers, licence key); they are the site's values `a11y.*`, the canvas
+  shows the widget as visitors get it. The visitor's country is never looked
+  up (the original asked ipapi.co).
+- The widget's script goes on every page: luna-pages adds it to published
+  pages (needs luna-pages with `app/render/a11y.go`), the studio to the
+  preview, the GitHub Pages export and the React export; publishing to the
+  dashboard takes the settings along.
+- Claude: `get_accessibility`, `set_accessibility`; the instructions and
+  `CLAUDE.md` of `lunastudio new` say to keep it on and match its colour to
+  the brand.
+
+### Export → React app
+- The published pages as a React project to keep developing: a route per page
+  at its own address, rendered on the server (SSR) and taken over in the
+  browser (SPA), React Router, Redux Toolkit with RTK Query for the content,
+  Vite and TypeScript, a Hono server for Node and Deno that forwards the
+  content API to luna-pages with the project's key (the key never reaches the
+  browser), tests (Vitest: every page renders, every link leads to a page,
+  the fields are filled on the server). "PWA" makes it installable and
+  offline (vite-plugin-pwa).
+- Pages compiled to JSX, linked components to shared components, fields
+  (`data-field`) to bindings loaded before the page renders, `<head>` (SEO,
+  Open Graph, Schema.org) per route, robots/sitemap/llms files; CSS every page
+  shares is global, the rest scoped to its page (`<html data-luna-page>`).
+- Not yet: pages only for signed-in visitors (a notice; their content stays in
+  Luna), data records, forms' runtime, scripts — listed in the export's notes.
+- Export ▾ → React app… (a dialog: name, PWA), and
+  `lunastudio export --react [folder|file.zip] [--pwa]`; into a folder a
+  second export rewrites `src/luna/` only.
+
+### Schema.org, Open Graph, icons, files for crawlers and AI
+- grapesjs-site-pages 2.17: semantic components (blocks "Schema.org"; in the
+  settings of any element: what it is and which property of the item around
+  it), favicons made from a picture, robots.txt, sitemap.xml, llms.txt and
+  llms-full.txt with their settings in the site's dialog, the rest of Open
+  Graph (video, author, article section and tags, images per language).
+- grapesjs-blueprints 0.7: "Set favicon" by the alias, "Restore favicon".
+- Claude: `schema_types`, `mark_schema`, `check_schema`, `set_favicon`,
+  `remove_favicon`, `get_site_file`; `publish` says what the page's Schema.org
+  lacks, `check_seo` also looks at the icon, the social image and robots.
+- The local folder: `/studio/local/editor/files/<name>`; the preview has the
+  page's whole `<head>`; the export for GitHub Pages too, with robots.txt,
+  sitemap.xml, llms.txt, llms-full.txt, the manifest and the icons as files.
+- Publishing to the dashboard takes the site's SEO settings along (address,
+  name, icons, robots…); a setting changed in the application is kept, with a
+  warning. Icons kept in the folder are uploaded to luna-files.
+
+## 0.5.1 (2026-12-25)
+
+### Claude (MCP): templates, data, files, languages
+- Pages of one design with different content are a template (a group of
+  fields) with data records, not copies: `list_templates`, `save_template`,
+  `set_page_template`, `bind_field`, `get_page_data`, `set_page_data`,
+  `add_data_record`. The instructions and the `CLAUDE.md` of
+  `lunastudio new` said "no templates" and are rewritten.
+- `upload_file` and `list_files`: images, video, audio and documents of this
+  computer into the application's luna-files (big ones straight to the
+  storage). Only from the project's folder and the ones named in `--files`,
+  `mcp.files` or `LUNA_STUDIO_FILES`; hidden files and other types are
+  refused. A local folder uses the application it publishes to.
+- `get_site`, `set_site`, `set_languages`, `set_translation`,
+  `set_canvas_language`, `get_head`, `check_seo`.
+
+### Fixed
+- `publish` from Claude waits for the page's data: a data record could go out
+  with the data of the page that was open before.
+- Publishing to the dashboard from the local folder takes the page's data and
+  its template along (they stayed behind).
+
 ## 0.5.0 (2026-12-24)
 
 ### A site is pages and components

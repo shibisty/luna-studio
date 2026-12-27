@@ -66,18 +66,31 @@ describe('the MCP server', () => {
     expect(names).not.toContain('eval');
   });
 
-  it('knows pages and components only: no layouts, templates or site stylesheet', async () => {
+  it('tells one design with many contents (a template and records) from parts that repeat (components)', async () => {
     const tools = (await client.listTools()).tools;
     const ins = client.getInstructions() || '';
     expect(ins).not.toMatch(/page-slot/);
-    expect(ins).toMatch(/never create them/);
-    const create: any = tools.find((t) => t.name === 'create_record')!.inputSchema;
-    expect(Object.keys(create.properties)).toEqual(expect.arrayContaining(['name', 'slug', 'parentId', 'from']));
-    expect(create.properties.kind).toBeUndefined();
-    expect(create.properties.layoutId).toBeUndefined();
-    const update: any = tools.find((t) => t.name === 'update_record')!.inputSchema;
-    expect(update.properties.layoutId).toBeUndefined();
-    for (const t of tools) expect(`${t.name}: ${t.description}`).not.toMatch(/\blayouts?\b|\btemplates?\b/i);
+    expect(ins).toMatch(/Never copy the page for each item/);
+    expect(ins).toMatch(/no layouts/);
+    for (const n of ['save_template', 'set_page_template', 'bind_field', 'set_page_data', 'add_data_record', 'upload_file', 'set_languages', 'set_translation', 'check_seo']) {
+      expect(tools.map((t) => t.name)).toContain(n);
+      expect(ins).toContain(n);
+    }
+    const create: any = tools.find((t) => t.name === 'create_record')!;
+    expect(Object.keys(create.inputSchema.properties)).toEqual(expect.arrayContaining(['name', 'slug', 'parentId', 'from']));
+    expect(create.inputSchema.properties.kind).toBeUndefined();
+    expect(create.inputSchema.properties.layoutId).toBeUndefined();
+    expect(create.description).toMatch(/add_data_record/);
+    for (const t of tools) expect(`${t.name}: ${t.description}`).not.toMatch(/\blayouts?\b/i);
+  });
+
+  it('keeps every setting of a template field on the way to the editor', async () => {
+    const calls: any[] = [];
+    await editor((m, p) => (calls.push([m, p]), { ok: true }));
+    await settle();
+    const fields = [{ name: 'specs', type: 'repeater', label: 'Specs', fields: [{ name: 'label', type: 'text', required: true }] }];
+    await client.callTool({ name: 'save_template', arguments: { name: 'Product', fields } });
+    expect(calls.at(-1)).toEqual(['save_template', { name: 'Product', fields }]);
   });
 
   it('says how to connect when no editor is there', async () => {

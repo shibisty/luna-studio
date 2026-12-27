@@ -1,15 +1,19 @@
 import path from 'node:path';
 import type { Plugin } from 'vite';
-import { readArchive } from 'grapesjs-site-pages/archive';
+import { importProject, packProject } from './projectArchive';
 import { fail, HttpError, json, pathOf, queryOf, readBody, readJson, type Next, type Req, type Res } from './http';
 import { editorApi, previewHtml } from './localApi';
 import { publishToDashboard, readDashboardLink, writeDashboardLink } from './dashboardPublish';
 import { buildGhPagesZip } from './ghPagesExport';
+import { exportReactZip } from '../export/react';
 import { ContentStore, contentApi } from './contentStore';
 import { FormsStore, formsApi } from './formsStore';
 import { normalizeDashboard, Remote } from './remote';
 import { SiteStore } from './siteStore';
 import { DEFAULT_MCP_PORT, listMcpRuns, projectLabel, projectPort, projectRuns, sameProject, type McpProject } from './mcpPort';
+
+declare const __STUDIO_VERSION__: string;
+const STUDIO_VERSION = typeof __STUDIO_VERSION__ === 'string' ? __STUDIO_VERSION__ : '0.0.0';
 
 export interface StudioOptions {
   /** The site's folder (created when missing). */
@@ -201,8 +205,10 @@ export function createStudio(opts: StudioOptions): Studio {
       const kinds = ['site', 'layout', 'template', 'page', 'component'];
       if (!kinds.includes(b.kind) || typeof b.id !== 'string' || !b.id) throw new HttpError(400, 'Send the record: kind and id.');
       if (typeof b.app !== 'string' || !/^[a-z0-9-]{1,64}$/i.test(b.app)) throw new HttpError(400, 'Choose the application.');
-      writeDashboardLink(store.dir, { url: cur.url, app: b.app, name: typeof b.name === 'string' && b.name ? b.name : b.app });
-      const report = await publishToDashboard(store, remote, b.app, b.kind, b.kind === 'site' ? 'site' : b.id);
+      const old = readDashboardLink(store.dir);
+      const name = typeof b.name === 'string' && b.name ? b.name : b.app;
+      writeDashboardLink(store.dir, { url: cur.url, app: b.app, name, ...(old && old.url === cur.url && old.app === b.app && old.settings ? { settings: old.settings, ...(old.icons ? { icons: old.icons } : {}) } : {}) });
+      const report = await publishToDashboard(store, remote, b.app, b.kind, b.kind === 'site' ? 'site' : b.id, content);
       return json(res, 200, report);
     }
     if (p === '/studio/api/export.zip' && method === 'GET') {
@@ -212,7 +218,14 @@ export function createStudio(opts: StudioOptions): Studio {
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename="${name}.zip"`);
       res.setHeader('Cache-Control', 'no-store');
-      return void res.end(Buffer.from(store.zip()));
+      // The whole folder: designs, content, forms, records, files (src/server/projectArchive.ts).
+      let bytes: Uint8Array;
+      try {
+        bytes = await packProject(store, `luna-studio ${STUDIO_VERSION}`);
+      } catch (e) {
+        throw new HttpError(413, (e as Error).message);
+      }
+      return void res.end(Buffer.from(bytes));
     }
     if (p === '/studio/api/export-pages.zip' && method === 'GET') {
       await store.flush();
@@ -220,7 +233,7 @@ export function createStudio(opts: StudioOptions): Studio {
       const domain = queryOf(req).get('domain') || undefined;
       let bytes: Uint8Array;
       try {
-        bytes = buildGhPagesZip(store, { domain });
+        bytes = await buildGhPagesZip(store, { domain });
       } catch (e) {
         throw new HttpError(409, (e as Error).message);
       }
@@ -230,18 +243,45 @@ export function createStudio(opts: StudioOptions): Studio {
       res.setHeader('Cache-Control', 'no-store');
       return void res.end(Buffer.from(bytes));
     }
-    if (p === '/studio/api/import' && method === 'POST') {
-      // A site archive replaces the folder's designs (entries stay).
-      let arc;
-      try {
-        arc = readArchive(new Uint8Array(await readBody(req, 256 * 1024 * 1024)));
-      } catch (e) {
-        if (e instanceof HttpError) throw e;
-        throw new HttpError(422, `Not a site archive: ${(e as Error).message}`);
-      }
-      const n = store.replaceAll(arc);
+    if (p === '/studio/api/export-react.zip' && method === 'GET') {
+      // The published pages as a React project (src/export/react): SSR, Redux, Node or Deno, optionally a PWA.
       await store.flush();
-      return json(res, 200, { records: n });
+      const q = queryOf(req);
+      let out: { zip: Uint8Array; name: string; report: string[] };
+      try {
+        out = await exportReactZip(store, {
+          name: q.get('name') || undefined,
+          pwa: q.get('pwa') === '1',
+          pagesUrl: q.get('pagesUrl') || undefined,
+          key: q.get('key') || undefined,
+          studioVersion: STUDIO_VERSION,
+        });
+      } catch (e) {
+        throw new HttpError(409, (e as Error).message);
+      }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${out.name}-react.zip"`);
+      res.setHeader('Cache-Control', 'no-store');
+      // The notes (what was left out) for the status line, as JSON in a header (URI-encoded).
+      res.setHeader('X-Luna-Export-Report', encodeURIComponent(JSON.stringify(out.report)));
+      return void res.end(Buffer.from(out.zip));
+    }
+    if (p === '/studio/api/import' && method === 'POST') {
+      // A site archive replaces the folder's designs; a project archive (Export → Site archive of
+      // a studio) its content, forms and records too, and brings its files.
+      const bytes = new Uint8Array(await readBody(req, 256 * 1024 * 1024));
+      let r;
+      try {
+        r = await importProject(store, bytes);
+      } catch (e) {
+        throw new HttpError(422, (e as Error).message);
+      }
+      if (r.project) {
+        await content.reload();
+        await forms.reload();
+      }
+      return json(res, 200, r);
     }
     if (p === '/studio/api/reload' && method === 'POST') {
       await store.flush();

@@ -2,6 +2,9 @@ import { zipSync } from 'fflate';
 import { compose } from 'grapesjs-site-pages/archive';
 import type { Rec, SiteStore } from './siteStore';
 import { accessOf, authRuntime, gate, hasAuth } from './authPages';
+import { a11yTag } from './a11y';
+import { co2Runtime, hasCo2 } from './co2';
+import { headOf, iconsToFiles, SITE_FILES, siteFileText, siteSettings, type SeoOptions } from './siteFiles';
 
 /**
  * The published site as a plain static bundle, ready for GitHub Pages (or
@@ -9,7 +12,9 @@ import { accessOf, authRuntime, gate, hasAuth } from './authPages';
  * `/ext-bc-policy` → `ext-bc-policy.html` — the naming GitHub Pages itself
  * expects, and the one a site migrated from a flat-file host already used),
  * a single shared `style.css`, and a `CNAME` file when a custom domain is
- * given. Unlike the site archive (`/studio/api/export.zip`, for working on
+ * given. Every page has its full `<head>` (Open Graph, icons, Schema.org), and
+ * the bundle its robots.txt, sitemap.xml, llms.txt and llms-full.txt, with the
+ * pages' addresses here (`/docs/start` → `/docs-start`). Unlike the site archive (`/studio/api/export.zip`, for working on
  * the designs elsewhere), this has no project data, no drafts, no `.studio/`
  * — only what a publish already produced, composed the way a visitor would
  * see it.
@@ -26,8 +31,6 @@ export interface GhPagesOptions {
   /** A custom domain: written to `CNAME` (GitHub Pages reads it on every push). */
   domain?: string;
 }
-
-const esc = (s: string) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 /** `/` → `index`; `/ext-bc-policy` → `ext-bc-policy`; nested addresses flatten with `-`. */
 function slugToName(slug: string): string {
@@ -48,7 +51,7 @@ const DARKREADER_CDN = 'https://cdn.jsdelivr.net/npm/darkreader@4.9.135/darkread
 const fixDarkreaderSrc = (s: string): string => s.split('/editor/darkreader.js').join(DARKREADER_CDN);
 
 /** Builds the static bundle as ZIP bytes. Throws if nothing is published yet. */
-export function buildGhPagesZip(store: SiteStore, opts: GhPagesOptions = {}): Uint8Array {
+export async function buildGhPagesZip(store: SiteStore, opts: GhPagesOptions = {}): Promise<Uint8Array> {
   const site = store.records.get('site');
   const pages = store
     .list('page')
@@ -109,6 +112,16 @@ export function buildGhPagesZip(store: SiteStore, opts: GhPagesOptions = {}): Ui
     return layoutCache.get(id);
   };
 
+  // The icons a folder keeps in its settings become files; a page's address is its file's (without .html).
+  const settings = await iconsToFiles(siteSettings(store), async (name, bytes) => {
+    files[name] = new Uint8Array(bytes);
+    return `/${name}`;
+  });
+  const seo: SeoOptions = { settings, html: internalLinks, slug: (s) => (s === '/' ? '/' : `/${slugToName(s)}`) };
+  const lang = String(settings['site.lang'] || 'en').replace(/[^a-z0-9-]/gi, '') || 'en';
+  // Files next to the page: the site may live under a path (user.github.io/repo).
+  const local = (head: string): string => head.replace(/ href="\/((?:favicon[\w.-]*|site\.webmanifest))"/g, ' href="$1"').replace(/(<meta name="favicon:[^"]*" content=")\/(favicon[\w.-]*")/g, '$1$2');
+
   for (const rec of pages) {
     const layout = layoutOf(rec.layout_id);
     addCss(layout?.published?.css);
@@ -121,16 +134,26 @@ export function buildGhPagesZip(store: SiteStore, opts: GhPagesOptions = {}): Ui
       body += '\n<script src="luna-auth.js" defer></script>';
       files['luna-auth.js'] = enc.encode(authRuntime());
     }
-    const title = esc(String(rec.values?.['seo.title'] || rec.name));
-    const description = rec.values?.['seo.description'] ? `<meta name="description" content="${esc(String(rec.values['seo.description']))}">\n` : '';
+    // The carbon footprint badges' runtime (CO2.js), next to the pages.
+    if (hasCo2(body)) {
+      body += '\n<script src="co2.js" defer></script>';
+      files['co2.js'] = enc.encode(co2Runtime());
+    }
+    // The site's accessibility widget (on unless the site turned it off).
+    body += a11yTag(store);
     const html =
-      `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n` +
-      `<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n${description}` +
+      `<!doctype html>\n<html lang="${lang}">\n<head>\n<meta charset="utf-8">\n` +
+      `<meta name="viewport" content="width=device-width, initial-scale=1">\n${local(headOf(store, rec, seo))}\n` +
       `<link rel="stylesheet" href="style.css">\n</head>\n<body>\n${body}\n</body>\n</html>\n`;
     files[fileOf.get(rec.slug!.replace(/\/+$/, '') || '/')!] = enc.encode(html);
   }
 
   files['style.css'] = enc.encode(fixDarkreaderSrc(cssBlocks.join('\n\n')));
+  for (const name of SITE_FILES) {
+    const text = siteFileText(store, name, seo);
+    // The manifest's icons are next to it.
+    if (text) files[name] = enc.encode(name === 'site.webmanifest' ? text.replace(/"src": "\/(favicon)/g, '"src": "$1') : text);
+  }
   if (opts.domain?.trim()) files['CNAME'] = enc.encode(opts.domain.trim() + '\n');
 
   return zipSync(files, { mtime: new Date() });

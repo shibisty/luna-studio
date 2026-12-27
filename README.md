@@ -243,20 +243,44 @@ page), `update_record`, `publish`; components: `save_component`,
 `get_tree`, `add_html`, `update_component`, `remove_component`,
 `move_component`, `set_page`, `add_css`, `select_component`, `get_selected`,
 `list_blocks`, `add_block`, `set_device`, `get_project_data`,
-`load_project_data`, `undo`, `redo`, `screenshot` (desktop, tablet, mobile).
+`load_project_data`, `undo`, `redo`, `screenshot` (desktop, tablet, mobile);
+templates and data: `list_templates`, `save_template`, `set_page_template`,
+`bind_field`, `get_page_data`, `set_page_data`, `add_data_record`; files:
+`upload_file`, `list_files`; languages and SEO: `get_site`, `set_site`,
+`set_languages`, `set_translation`, `set_canvas_language`, `get_head`,
+`check_seo`;
+Schema.org: `schema_types`, `mark_schema`, `check_schema`; icons and files for
+crawlers: `set_favicon`, `remove_favicon`, `get_site_file`.
 There is no tool that runs arbitrary JavaScript.
 
 A Luna site is **pages and components** only. A page holds its whole
-design (header and footer included), so a page is its own layout, with its
-data marked in it; a new page of the same design starts as a copy of one
-(`create_record` with `from`). What repeats is a linked component, edited
-once for every page. The server tells Claude so and has no tool for
-layouts, templates or the site stylesheet; the pages sidebar shows pages
+design (header and footer included). Pages of one design with different
+content are one page with a **template** (a group of fields, the Storage
+panel) and a **data record** per item. What repeats across different pages
+is a linked component, edited once for every page. The server tells Claude
+so and has no tool for layouts or the site stylesheet; the pages sidebar shows pages
 and components, and a page's properties have no layout field. (The
 records of older sites — layouts, the site's CSS — are still stored,
 published and composed in the preview, so such sites keep working.)
 A component carries the rules that select its elements by one class or
 `#id`, not descendant rules or rules on `body`, `:root` or tags.
+
+**What a site says about itself.** The site's dialog (🔍 in the pages panel) has *Favicons* (made from a picture; one is the site's, the others wait under an
+alias for a script, in blueprints "Set favicon") and *robots, sitemap, llms*. robots.txt,
+sitemap.xml, llms.txt and llms-full.txt are made from the settings and the published pages each
+time they are asked for: `/studio/local/editor/files/<name>` here, `GET /v1/files/<name>` of
+luna-pages for an application — the site answers them at its own `/<name>`, and writes the `head`
+of `/v1/render` into its `<head>`. What an element is for search engines (a product, its name, its
+price) is in the element's settings, *Schema.org*; the blocks of that name are ready parts. Other
+languages of a site are not in these files yet, because nothing serves their addresses.
+
+`upload_file` sends files of this computer to the application's luna-files,
+where they are **public**. It takes them only from the project's folder and
+the folders you name: `lunastudio mcp --files <folder>`,
+`"mcp": {"files": ["C:/Users/me/Pictures/site"]}` in `lunastudio.json`, or
+`LUNA_STUDIO_FILES`; never hidden files, and only images, video, audio,
+documents, subtitles, fonts and ZIP archives. A local folder keeps no files:
+they go to the application it publishes to.
 
 | | Server (environment / option) | Studio |
 | --- | --- | --- |

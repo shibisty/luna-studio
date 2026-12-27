@@ -266,6 +266,8 @@ export function mount(cfg: MountConfig): AnyEditor {
     // theme's per-site settings, forms).
     (ed) =>
       pages(ed, {
+        // The favicons made from a picture are kept in luna-files (a local folder: in the site's settings).
+        ...(up ? { uploadFile: up.uploadFile } : {}),
         ...(cfg.pagesOptions || {}),
         remote: { url: cfg.pagesApi, headers, markup: publishMarkup, ...(cfg.cacheDbName ? { cacheDbName: cfg.cacheDbName } : {}) },
       }),
@@ -284,6 +286,26 @@ export function mount(cfg: MountConfig): AnyEditor {
     (ed) =>
       window.grapesjsDarkReader &&
       window.grapesjsDarkReader.default(ed, { ...(cfg.darkreader ? { src: cfg.darkreader } : {}), exportRuntime: false }),
+    // The accessibility widget (All in One Accessibility®) on every page of the site, on
+    // unless the site turns it off. Its settings are the site's values (a11y.*): luna-pages
+    // and the studio's exports add the widget's script by them, so pages never carry it.
+    (ed) => {
+      const a11y = window.grapesjsAccessibility;
+      if (!a11y) return;
+      a11y.default(ed, {
+        exportScript: false,
+        store: {
+          load: async () => a11y.fromValues(await ed.PagesManager.seo.site()),
+          save: (s: unknown) => ed.PagesManager.seo.setSite(a11y.toValues(s)),
+        },
+      });
+      // The site's values come with the pages' store: read them again once it is there.
+      ed.on('pages-manager:ready', () => void ed.Accessibility?.reload());
+    },
+    // A carbon footprint badge (CO2.js): a block, the editor's estimate in the canvas.
+    // Published pages run its runtime from luna-pages (/runtime/co2.js), the studio's
+    // exports add it too, so the badges carry no script of their own.
+    (ed) => window.grapesjsCo2 && window.grapesjsCo2.default(ed, { inlineScript: false }),
     // Forms with a backend: luna-forms keeps them and what visitors send
     // (luna-pages points every published form at it and adds its script).
     (ed) =>

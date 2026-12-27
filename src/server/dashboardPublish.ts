@@ -19,9 +19,12 @@
  */
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { ContentStore } from './contentStore';
 import { HttpError } from './http';
 import { wire } from './localApi';
 import type { Remote } from './remote';
+import { iconsToFiles } from './siteFiles';
 import type { Kind, Rec, SiteStore } from './siteStore';
 
 export interface DashboardLink {
@@ -30,7 +33,14 @@ export interface DashboardLink {
   /** The application's id and name. */
   app: string;
   name: string;
+  /** The site's settings (SEO, icons, robots…) as they were last sent there: tells our change from theirs. */
+  settings?: Record<string, unknown>;
+  /** The folder's icons the sent ones were made from (a hash): the same are not uploaded again. */
+  icons?: string;
 }
+
+/** Settings of the site a folder may send: what it says to search engines and AI, and its accessibility widget (a11y.*). Others (custom code, sign-in) stay each side's own. */
+const SEO_SETTING = /^(site|seo|og|twitter|org|favicon|robots|sitemap|llms|i18n|a11y)\./;
 
 export interface DashboardPublishReport {
   app: string;
@@ -46,7 +56,7 @@ const linkFile = (site: string) => path.join(site, '.studio', 'dashboard.json');
 export function readDashboardLink(site: string): DashboardLink | null {
   try {
     const j = JSON.parse(readFileSync(linkFile(site), 'utf8'));
-    return j && typeof j.url === 'string' && typeof j.app === 'string' ? { url: j.url, app: j.app, name: String(j.name || j.app) } : null;
+    return j && typeof j.url === 'string' && typeof j.app === 'string' ? { url: j.url, app: j.app, name: String(j.name || j.app), ...(j.settings && typeof j.settings === 'object' ? { settings: j.settings } : {}), ...(typeof j.icons === 'string' ? { icons: j.icons } : {}) } : null;
   } catch {
     return null;
   }
@@ -58,7 +68,7 @@ export function writeDashboardLink(site: string, link: DashboardLink): void {
 }
 
 /** Publishes the local record `kind`/`id` to the application `app`. */
-export async function publishToDashboard(store: SiteStore, remote: Remote, app: string, kind: Kind, id: string): Promise<DashboardPublishReport> {
+export async function publishToDashboard(store: SiteStore, remote: Remote, app: string, kind: Kind, id: string, content?: ContentStore): Promise<DashboardPublishReport> {
   const api = (method: string, rest: string, opts: { body?: unknown; ifMatch?: number | null; allow?: number[] } = {}) =>
     remote.appRequest(app, 'pages', method, `/editor${rest}`, opts);
   const report: DashboardPublishReport = { app, records: [], warnings: [] };
@@ -68,6 +78,59 @@ export async function publishToDashboard(store: SiteStore, remote: Remote, app: 
     throw new HttpError(422, 'An entry is published with its content: use Import → From the local folder in the application.');
   }
   if (kind !== 'site' && !local.published) throw new HttpError(422, 'Publish it here first.');
+
+  /**
+   * The site's SEO settings go along with whatever is published: the pages'
+   * head, robots.txt and the sitemap there are made from them. A setting
+   * changed in the application since is kept, with a warning.
+   */
+  const pushSettings = async (): Promise<void> => {
+    const mine = Object.fromEntries(Object.entries((store.records.get('site')?.settings as Record<string, unknown>) || {}).filter(([k]) => SEO_SETTING.test(k)));
+    const link = readDashboardLink(store.dir);
+    const last = (link?.app === app && link.settings) || {};
+    if (!Object.keys(mine).length && !Object.keys(last).length) return;
+    const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+    const cur = await api('GET', '/site');
+    const theirs = (cur.body?.settings as Record<string, unknown>) || {};
+    const next = { ...theirs };
+    const sent: Record<string, unknown> = {};
+    const kept: string[] = [];
+    // Icons kept in the folder become files of the application; the ones already there are found by their content.
+    const hash = createHash('sha256').update(JSON.stringify(mine['favicon.icons'] ?? null)).digest('hex').slice(0, 24);
+    if (link?.icons === hash && last['favicon.icons']) mine['favicon.icons'] = last['favicon.icons'];
+    const ready = await iconsToFiles(mine, async (name, bytes, mime) => {
+      const fd = new FormData();
+      fd.append('visibility', 'public');
+      fd.append('rename', '1');
+      fd.append('dedupe', '1');
+      fd.append('file', new Blob([new Uint8Array(bytes)], { type: mime }), name);
+      const r = await remote.appRequest(app, 'files', 'POST', '/files', { body: fd });
+      if (!r.body?.url) throw new HttpError(502, `The application did not keep ${name}.`);
+      return String(r.body.url);
+    });
+    for (const k of new Set([...Object.keys(ready), ...Object.keys(last)])) {
+      const v = ready[k];
+      if (same(v, theirs[k])) {
+        if (v !== undefined) sent[k] = v;
+        continue;
+      }
+      if (theirs[k] !== undefined && !same(theirs[k], last[k])) {
+        // Changed there (or never ours).
+        if (v !== undefined && !same(v, last[k])) kept.push(k);
+        if (last[k] !== undefined) sent[k] = last[k];
+        continue;
+      }
+      if (v === undefined) delete next[k];
+      else {
+        next[k] = v;
+        sent[k] = v;
+      }
+    }
+    if (kept.length) report.warnings.push(`The application has its own ${kept.join(', ')}; kept. Change them there, or clear them there to take the folder's.`);
+    if (!same(next, theirs)) await api('PUT', '/site', { body: { name: cur.body?.name || store.records.get('site')?.name || 'site', settings: next }, ifMatch: cur.version });
+    if (link) writeDashboardLink(store.dir, { ...link, settings: sent, icons: hash });
+  };
+  await pushSettings();
 
   // The site: its CSS, with its project as the draft.
   if (kind === 'site') {
@@ -109,6 +172,37 @@ export async function publishToDashboard(store: SiteStore, remote: Remote, app: 
     }
   };
 
+  const contentCall = (method: string, rest: string, opts: { body?: unknown; ifMatch?: number | null; allow?: number[] } = {}) =>
+    remote.appRequest(app, 'pages', method, `/content${rest}`, opts);
+  /**
+   * A page's data (grapesjs-storage) and the template it is of go before the
+   * page: publishing a page publishes its data. A template the application
+   * has keeps the fields only it has.
+   */
+  const pushContent = async (r: Rec, rid: string): Promise<void> => {
+    if (!content) return;
+    await content.load();
+    const entry = content.entries.get(r.id);
+    const own = r.data_of ? exists('page', r.data_of) : r;
+    const tid = String(own?.values?.['storage.template'] || entry?.template_id || '');
+    const t = tid ? content.templates.get(tid) : undefined;
+    if (t) {
+      const cur = await contentCall('GET', `/templates/${encodeURIComponent(tid)}`, { allow: [404] });
+      const names = new Set(t.fields.map((f: any) => f?.name));
+      const theirs = cur.status === 404 ? [] : ((cur.body?.fields as any[]) || []).filter((f) => !names.has(f?.name));
+      const fields = [...t.fields, ...theirs];
+      if (cur.status === 404 || JSON.stringify(cur.body?.fields) !== JSON.stringify(fields)) await contentCall('PUT', `/templates/${encodeURIComponent(tid)}`, { body: { name: t.name, fields } });
+      if (theirs.length) report.warnings.push(`${t.name}: the application's template also has ${theirs.map((f) => f.name).join(', ')}; kept.`);
+    }
+    if (entry) {
+      const cur = await contentCall('GET', `/entries/${encodeURIComponent(rid)}`, { allow: [404] });
+      // Values merge there: what is not here any more is deleted.
+      const values: Record<string, unknown> = { ...entry.values };
+      for (const k of Object.keys((cur.status !== 404 && cur.body?.values) || {})) if (!(k in values)) values[k] = null;
+      await contentCall('PUT', `/entries/${encodeURIComponent(rid)}`, { body: { template_id: entry.template_id || tid, name: r.name, slug: r.slug, values } });
+    }
+  };
+
   const seen = new Set<string>();
   /** Writes `r` (and first what it needs) to the application; publishes it when `publish`. Answers its id there. */
   const push = async (r: Rec, publish: boolean, isTarget: boolean): Promise<string> => {
@@ -140,6 +234,7 @@ export async function publishToDashboard(store: SiteStore, remote: Remote, app: 
     const rid = there?.id || r.id;
     const put = await api('PUT', `/${COLL[k]}/${encodeURIComponent(rid)}`, { body, ifMatch: there?.version ?? null });
     found.set(r.id, { id: rid, version: put.version });
+    if (k === 'page') await pushContent(r, rid);
     let published = false;
     if (publish && r.published) {
       const sent = store.lastPublish.get(`${k}:${r.id}`);

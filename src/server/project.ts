@@ -28,8 +28,9 @@ export interface ProjectConfig {
    * Claude's MCP server: `true` for each project's own port, or a fixed port
    * and a token; `app`: `lunastudio mcp` works on this application of the
    * dashboard (name or id) instead of the site folder. Both `start` and `mcp` read it.
+   * `files`: more folders Claude may upload files from (the project's own is always allowed).
    */
-  mcp?: boolean | { port?: number; token?: string; app?: string };
+  mcp?: boolean | { port?: number; token?: string; app?: string; files?: string[] };
 }
 
 export interface Project {
@@ -145,15 +146,37 @@ studio's own \`.studio/\`.
   studio holds the site in memory and writes those files itself.
 - Start with \`editor_status\`; if the editor is not connected, ask the user
   to run \`npm start\` and keep the studio's tab open.
-- The site is pages and components only: no layouts, templates or site
-  stylesheet. A page holds its whole design (header and footer included);
-  a new page of the same design is created from an existing one
-  (\`create_record\` with \`from\`). What repeats (header, footer,
-  navigation) is a linked component: \`save_component\`, then
-  \`insert_component\` on other pages; edit it once and every page follows.
-  Give every styled element its own class: a component carries the rules
-  that select its elements by one class or #id, not descendant rules
-  (\`.site-head a\`) or rules on body, :root or tags.
+- Pages of one design with different content (articles, products,
+  services…) are one page with a template: \`save_template\` (its fields),
+  \`set_page_template\`, the fields in the design (\`bind_field\` or the
+  markup \`save_template\` answers), then \`add_data_record\` per item.
+  Do not copy the page for every item.
+- What repeats across different pages (header, footer, navigation) is a
+  linked component: \`save_component\`, then \`insert_component\` on
+  other pages; edit it once and every page follows. Give every styled
+  element its own class: a component carries the rules that select its
+  elements by one class or #id, not descendant rules (\`.site-head a\`) or
+  rules on body, :root or tags.
+- No layouts and no site stylesheet: a page holds its whole design.
+- Images, video and files: \`upload_file\` (from this folder, or from
+  folders in \`"mcp": {"files": [...]}\` of \`lunastudio.json\`); they
+  become public.
+- Say what a page is about in Schema.org's words as you build it
+  (\`itemscope\` / \`itemprop\`, \`mark_schema\`): an article, a product
+  with its offer, an event, contacts, questions and answers. The same tag
+  is another property in another item. \`check_schema\` when it is done.
+- robots.txt, sitemap.xml, llms.txt and llms-full.txt make themselves from
+  the settings (\`set_site\`) and the published pages; look with
+  \`get_site_file\`. Icons: \`set_favicon\`.
+- Every page gets the accessibility widget (All in One Accessibility®) from
+  the site's settings: keep it on, give its button the brand colour and a
+  free corner (\`set_accessibility\`); never put its script into a page.
+- A carbon footprint badge (\`<div data-gjs-co2 class="gjs-co2"></div>\`, CO2.js)
+  goes into the shared footer of a new site unless the user does not want it;
+  its runtime comes with luna-pages and the exports (\`get_co2_estimate\` for
+  the page's weight).
+- One language unless the user asks for more; \`check_seo\` before a site
+  goes live.
 - Check pages with \`screenshot\` on desktop and mobile; \`publish\` writes the HTML.
 - \`npm run export\` packs the site as a ZIP that a Luna dashboard imports.
 `

@@ -39,15 +39,29 @@ const UI = {
     exportMenu: 'Export',
     importMenu: 'Import',
     exportZip: 'Site archive (ZIP)',
-    exportZipHint: 'The designs: pages, layouts, templates, the site. A Luna dashboard or another studio imports it.',
+    exportZipHint: 'The whole project: pages, layouts, templates, components, the site, storage templates and data, forms, images and other files. Another studio imports it; a Luna dashboard takes its designs.',
+    exportZipHintApp: 'The designs: pages, layouts, templates, the site. A Luna dashboard or a studio imports it.',
+    importZipHintApp: 'Replace the designs with an archive’s (Export → Site archive).',
+    exportZipDone: '%s is downloaded.',
+    importZipConfirm: 'Replace this folder\u2019s site with %s? The pages, templates, storage, forms and data records are replaced; files with the same names are overwritten.',
+    importZipDone: 'Imported: %s records, %s files. Opening the site again…',
     importZip: 'Site archive (ZIP)…',
-    importZipHint: 'Replace the designs with an archive’s (Export → Site archive).',
+    importZipHint: 'Replace the project with an archive’s (Export → Site archive): designs, storage, forms, data, files.',
     exportPages: 'For GitHub Pages…',
     exportPagesHint: 'The published pages as .html files and style.css, ready for a GitHub Pages repository.',
     pullHint: 'The application’s designs, content and forms into the local folder: work offline, keep them in git.',
     uploadHint: 'The local folder’s pages, layouts, templates, content and forms into this application.',
     exportPagesDomainPrompt: 'Custom domain for GitHub Pages (CNAME) — leave empty for none:',
     exportPagesDone: 'Downloaded: unzip it into your GitHub Pages repository.',
+    exportReact: 'React app…',
+    exportReactHint: 'The published pages as a React project: clean addresses, server rendering, Redux, Node or Deno, tests.',
+    exportReactTitle: 'Export as a React app',
+    exportReactText: 'A project you keep developing: a route per page at its own address, rendered on the server and taken over in the browser, Redux Toolkit for the content, a server for Node or Deno that talks to Luna with the project key. Only published pages are exported.',
+    exportReactName: 'Project name',
+    exportReactPwa: 'Installable app that works offline (PWA)',
+    exportReactGo: 'Download ZIP',
+    exportReactDone: 'Downloaded %s: npm install, npm run dev.',
+    cancel: 'Cancel',
     preview: 'Preview',
     upload: 'From the local folder…',
     uploadConfirm: 'Write the local folder’s pages, layouts, templates and site into %s? Records with the same id or address are replaced.',
@@ -104,15 +118,29 @@ const UI = {
     exportMenu: 'Экспорт',
     importMenu: 'Импорт',
     exportZip: 'Архив сайта (ZIP)',
-    exportZipHint: 'Дизайн: страницы, макеты, шаблоны, сайт. Его импортирует дашборд Luna или другая студия.',
+    exportZipHint: 'Весь проект: страницы, макеты, шаблоны, компоненты, сайт, шаблоны и данные хранилища, формы, картинки и другие файлы. Его импортирует другая студия; дашборд Luna возьмёт дизайн.',
+    exportZipHintApp: 'Дизайн: страницы, макеты, шаблоны, сайт. Его импортирует дашборд Luna или студия.',
+    importZipHintApp: 'Заменить дизайн дизайном из архива (Экспорт → Архив сайта).',
+    exportZipDone: '%s скачан.',
+    importZipConfirm: 'Заменить сайт этой папки архивом %s? Страницы, шаблоны, хранилище, формы и записи данных будут заменены, файлы с теми же именами перезаписаны.',
+    importZipDone: 'Импортировано: записей %s, файлов %s. Открываю сайт заново…',
     importZip: 'Архив сайта (ZIP)…',
-    importZipHint: 'Заменить дизайн дизайном из архива (Экспорт → Архив сайта).',
+    importZipHint: 'Заменить проект проектом из архива (Экспорт → Архив сайта): дизайн, хранилище, формы, данные, файлы.',
     exportPages: 'Для GitHub Pages…',
     exportPagesHint: 'Опубликованные страницы как файлы .html и style.css — для репозитория GitHub Pages.',
     pullHint: 'Дизайн, контент и формы приложения — в локальную папку: работать офлайн, хранить в git.',
     uploadHint: 'Страницы, макеты, шаблоны, контент и формы локальной папки — в это приложение.',
     exportPagesDomainPrompt: 'Свой домен для GitHub Pages (CNAME) — оставьте пустым, если его нет:',
     exportPagesDone: 'Скачано: распакуйте в репозиторий GitHub Pages.',
+    exportReact: 'Приложение React…',
+    exportReactHint: 'Опубликованные страницы как проект React: ЧПУ, рендер на сервере, Redux, Node или Deno, тесты.',
+    exportReactTitle: 'Экспорт в приложение React',
+    exportReactText: 'Проект, который вы дальше развиваете сами: маршрут на каждую страницу по её адресу, рендер на сервере и продолжение работы в браузере, Redux Toolkit для контента, сервер для Node или Deno, который ходит в Luna с ключом проекта. Экспортируются только опубликованные страницы.',
+    exportReactName: 'Название проекта',
+    exportReactPwa: 'Устанавливаемое приложение, работает офлайн (PWA)',
+    exportReactGo: 'Скачать ZIP',
+    exportReactDone: 'Скачано %s: npm install, npm run dev.',
+    cancel: 'Отмена',
     preview: 'Предпросмотр',
     upload: 'Из локальной папки…',
     uploadConfirm: 'Записать страницы, макеты, шаблоны и сайт из локальной папки в %s? Записи с тем же id или адресом будут заменены.',
@@ -465,8 +493,47 @@ async function main(): Promise<void> {
       : `/studio/preview/${encodeURIComponent(t.id)}`;
     window.open(url, '_blank', 'noopener');
   });
-  const exportZip = () => editor?.runCommand('pages-manager:export');
-  const importZip = () => editor?.runCommand('pages-manager:import');
+  // A local folder moves as a whole (the server packs it: designs, content, forms, data records,
+  // files); an application's designs go through the plugin's archive as before.
+  const exportProject = async () => {
+    say(w.working);
+    try {
+      const r = await fetch('/studio/api/export.zip', { headers: HEADERS });
+      if (!r.ok) {
+        const body = await r.json().catch(() => null);
+        throw new Error((body && body.error) || `HTTP ${r.status}`);
+      }
+      const name = (r.headers.get('content-disposition')?.match(/filename="([^"]+)"/) || [])[1] || 'site.zip';
+      const url = URL.createObjectURL(await r.blob());
+      const a = el('a', { href: url, download: name });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      say(fmt(w.exportZipDone, name));
+    } catch (e) {
+      say(fmt(w.failed, (e as Error).message), true);
+    }
+  };
+  const importProject = () => {
+    const input = el('input', { type: 'file', accept: '.zip,application/zip' }) as HTMLInputElement;
+    input.addEventListener('change', async () => {
+      const file = input.files?.[0];
+      if (!file || !window.confirm(fmt(w.importZipConfirm, file.name))) return;
+      say(w.working);
+      try {
+        const r = await api<{ records: number; files: number; project: boolean }>('POST', '/studio/api/import', new Uint8Array(await file.arrayBuffer()));
+        say(fmt(w.importZipDone, r.records, r.files));
+        // Everything the editor holds came from the folder: open it again.
+        setTimeout(() => window.location.reload(), 600);
+      } catch (e) {
+        say(fmt(w.failed, (e as Error).message), true);
+      }
+    });
+    input.click();
+  };
+  const exportZip = () => (isRemote ? editor?.runCommand('pages-manager:export') : void exportProject());
+  const importZip = () => (isRemote ? editor?.runCommand('pages-manager:import') : importProject());
   // Local folder only: the published pages as flat .html files + one style.css (and a CNAME, for
   // a custom domain) — ready to drop into a GitHub Pages repo. Unlike "Export ZIP" (the designs,
   // for working on them elsewhere), this has only what a publish already produced.
@@ -550,14 +617,70 @@ async function main(): Promise<void> {
     };
   }
 
+  // Local folder only: the published pages as a React project (SSR, Redux, Node or Deno; a PWA if ticked).
+  const exportReact = isRemote
+    ? null
+    : async () => {
+        const dlg = el('dialog', { class: 'luna-dialog', 'aria-labelledby': 'react-title' });
+        const name = el('input', { id: 'react-name', type: 'text', value: store.get('reactName') || state.site || 'site', autocomplete: 'off', spellcheck: 'false' });
+        const pwa = el('input', { id: 'react-pwa', type: 'checkbox' });
+        pwa.checked = store.get('reactPwa') === '1';
+        const form = el(
+          'form',
+          { method: 'dialog' },
+          el('h2', { id: 'react-title' }, w.exportReactTitle),
+          el('p', { class: 'note' }, w.exportReactText),
+          el('label', { for: 'react-name' }, w.exportReactName),
+          name,
+          el('label', { class: 'check', for: 'react-pwa' }, pwa, el('span', {}, w.exportReactPwa)),
+          el('div', { class: 'actions' }, el('button', { type: 'submit', value: 'cancel' }, w.cancel), el('button', { type: 'submit', value: 'go', class: 'primary', autofocus: '' }, w.exportReactGo))
+        );
+        dlg.append(form);
+        document.body.append(dlg);
+        const go = await new Promise<boolean>((resolve) => {
+          dlg.addEventListener('close', () => resolve(dlg.returnValue === 'go'));
+          dlg.showModal();
+        });
+        dlg.remove();
+        if (!go) return;
+        store.set('reactName', name.value.trim());
+        store.set('reactPwa', pwa.checked ? '1' : '0');
+        say(w.working);
+        try {
+          const q = new URLSearchParams({ name: name.value.trim(), pwa: pwa.checked ? '1' : '0' });
+          const r = await fetch(`/studio/api/export-react.zip?${q}`, { headers: HEADERS });
+          if (!r.ok) {
+            const body = await r.json().catch(() => null);
+            throw new Error((body && body.error) || `HTTP ${r.status}`);
+          }
+          const file = (r.headers.get('content-disposition')?.match(/filename="([^"]+)"/) || [])[1] || 'site-react.zip';
+          let notes: string[] = [];
+          try {
+            notes = JSON.parse(decodeURIComponent(r.headers.get('x-luna-export-report') || '%5B%5D'));
+          } catch {
+            /* none */
+          }
+          const url = URL.createObjectURL(await r.blob());
+          const a = el('a', { href: url, download: file });
+          document.body.append(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+          say(fmt(w.exportReactDone, file) + (notes.length ? ' ' + notes.join(' ') : ''));
+        } catch (e) {
+          say(fmt(w.failed, (e as Error).message), true);
+        }
+      };
+
   // Two buttons; what to export or import is chosen in their menus.
   const exportMenu = menuButton(w.exportMenu, [
-    { label: w.exportZip, hint: w.exportZipHint, run: exportZip },
+    { label: w.exportZip, hint: isRemote ? w.exportZipHintApp : w.exportZipHint, run: exportZip },
     ...(exportPages ? [{ label: w.exportPages, hint: w.exportPagesHint, run: () => void exportPages() }] : []),
+    ...(exportReact ? [{ label: w.exportReact, hint: w.exportReactHint, run: () => void exportReact() }] : []),
     ...(pullFolder ? (['divider', { label: w.pull, hint: w.pullHint, run: () => void pullFolder!() }] as MenuItem[]) : []),
   ]);
   const importMenu = menuButton(w.importMenu, [
-    { label: w.importZip, hint: w.importZipHint, run: importZip },
+    { label: w.importZip, hint: isRemote ? w.importZipHintApp : w.importZipHint, run: importZip },
     ...(uploadFolder ? (['divider', { label: w.upload, hint: w.uploadHint, run: () => void uploadFolder!() }] as MenuItem[]) : []),
   ]);
 
@@ -755,6 +878,11 @@ async function main(): Promise<void> {
   });
   // The publish button lives in the bar now: follow the open record, and hide the pages panel's own ▲.
   editor.on('pages-manager:open pages-manager:change pages-manager:ready', () => void refreshPublish().catch(() => undefined));
+  if (!isRemote) {
+    // The pages panel's own Export / Import ZIP: the whole folder too, as the bar's menus.
+    editor.Commands.add('pages-manager:export', { run: () => void exportProject() });
+    editor.Commands.add('pages-manager:import', { run: () => importProject() });
+  }
   editor.onReady(() => void refreshPublish().catch(() => undefined));
   const hidePanelPublish = () => {
     const b = [...document.querySelectorAll<HTMLButtonElement>('.gjsp-tools .gjsp-btn')].find((x) => x.textContent === '▲');

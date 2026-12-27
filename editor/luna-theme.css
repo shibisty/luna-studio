@@ -324,6 +324,14 @@
   background: var(--luna-paper); color: var(--luna-text); border: 1px solid var(--luna-border); border-radius: var(--luna-radius); padding: 7px 10px;
 }
 .gjsp-search:focus, .gjss-search:focus, .gjsp-select:focus, .gjsp-input:focus, .gjss-input:focus { outline: 0; border-color: var(--luna-primary); box-shadow: 0 0 0 1px var(--luna-primary); }
+/* The same fields in the element's settings (a page's properties, Schema.org). */
+.gjsp-trait input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]), .gjsp-trait select, .gjsp-trait textarea, .gjsp-props--trait .gjsp-select {
+  background: var(--luna-paper); color: var(--luna-text); border: 1px solid var(--luna-border); border-radius: var(--luna-radius);
+}
+.gjsp-icon { border-color: var(--luna-divider); }
+.gjsp-icon.is-main { border-color: var(--luna-primary); }
+.gjsp-sem-ok { color: var(--luna-success); }
+.gjsp-sem-problems, .gjsp-seo-warn { color: var(--luna-warning); }
 .gjsp-modal td { border-bottom-color: var(--luna-divider); }
 .gjss-item fieldset, .gjss-items fieldset { border-color: var(--luna-divider); }
 .gjsp-secondary, .gjss-secondary { background: transparent; color: var(--luna-primary); border: 1px solid var(--luna-primary-border); border-radius: var(--luna-radius); }

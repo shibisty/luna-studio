@@ -100,5 +100,11 @@ export function uploader(files: FilesConfig, words: Words, say: (text: string, i
       (e) => say(words.uploadFailed + ' ' + e.message, true)
     );
   };
-  return { uploadFiles, loadImages };
+  /** One file; its public address (the generated favicons). */
+  const uploadFile = async (file: File): Promise<string> => {
+    const f = await uploadOne(file);
+    if (!f?.url) throw new Error(words.uploadFailed);
+    return f.url;
+  };
+  return { uploadFiles, uploadFile, loadImages };
 }

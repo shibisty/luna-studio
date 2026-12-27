@@ -23,5 +23,5 @@ export default defineConfig({
       external: ['vite', /^@modelcontextprotocol\/sdk/, 'ws', 'zod', /^node:/],
     },
   },
-  ssr: { noExternal: ['grapesjs-site-pages', 'grapesjs-forms', 'fflate'] },
+  ssr: { noExternal: ['grapesjs-site-pages', 'grapesjs-forms', 'fflate', 'grapesjs-accessibility', 'grapesjs-co2', 'parse5', 'postcss', 'entities', 'nanoid', 'picocolors', 'source-map-js'] },
 });

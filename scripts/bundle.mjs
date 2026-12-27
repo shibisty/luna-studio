@@ -109,6 +109,8 @@ const FILES = [
   ['grapesjs-forms.js', 'grapesjs-forms', 'dist/grapesjs-forms.umd.js', js],
   ['grapesjs-forms-runtime.js', 'grapesjs-forms', 'dist/runtime.iife.js', js, 'the published forms\' script (window.gjsfRuntime)'],
   ['grapesjs-darkreader.js', 'grapesjs-darkreader', 'dist/grapesjs-darkreader.umd.js', js],
+  ['grapesjs-accessibility.js', 'grapesjs-accessibility', 'dist/grapesjs-accessibility.umd.js', js],
+  ['grapesjs-co2.js', 'grapesjs-co2', 'dist/grapesjs-co2.umd.js', js],
   // Dark Reader itself, for the canvas preview (grapesjs-darkreader loads it from jsDelivr otherwise).
   ['darkreader.js', 'darkreader', 'darkreader.js', js],
   // Jodit (MIT) for grapesjs-storage's HTML fields; the version the plugin pins, not jsDelivr.

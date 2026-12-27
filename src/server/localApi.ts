@@ -2,6 +2,9 @@ import { compose } from 'grapesjs-site-pages/archive';
 import { fail, HttpError, ifMatch, json, readJson, type Req, type Res } from './http';
 import { type Kind, type Rec, SiteStore } from './siteStore';
 import { AUTH_RUNTIME_PATH, hasAuth } from './authPages';
+import { headOf, SITE_FILE_TYPES, siteFileText } from './siteFiles';
+import { a11yTag } from './a11y';
+import { co2InlineTag, hasCo2 } from './co2';
 
 /**
  * The local folder over HTTP, as luna-pages offers it to the editor:
@@ -58,6 +61,18 @@ export async function editorApi(store: SiteStore, req: Req, res: Res, path: stri
       if (rest === '/revisions' && method === 'GET') return json(res, 200, { items: store.revisionList('site', 'site') });
       throw new HttpError(404, 'Not found.');
     }
+    if (path.startsWith('/files/')) {
+      // robots.txt, sitemap.xml, llms.txt…: as luna-pages answers them.
+      const name = decodeURIComponent(path.slice('/files/'.length));
+      const type = (SITE_FILE_TYPES as Record<string, string>)[name];
+      if (method !== 'GET' || !type) throw new HttpError(404, 'Not found.');
+      const text = siteFileText(store, name);
+      if (!text) return json(res, 404, { error: 'The site does not have this file.', missing: true });
+      res.statusCode = 200;
+      res.setHeader('Content-Type', type);
+      res.setHeader('Cache-Control', 'no-store');
+      return void res.end(text);
+    }
     const m = path.match(/^\/(pages|layouts|templates|components)(?:\/([^/]+))?(?:\/(publish|unpublish|revisions)(?:\/(\d+)\/restore)?)?\/?$/);
     if (!m) throw new HttpError(404, 'Not found.');
     const kind = COLL[m[1]];
@@ -101,8 +116,6 @@ export async function editorApi(store: SiteStore, req: Req, res: Res, path: stri
   }
 }
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-
 /**
  * A page as the site would show it, from what was published here: the
  * site's CSS, the layout's, the page's; the page in its layout's slot.
@@ -120,13 +133,16 @@ export function previewHtml(store: SiteStore, id: string): { status: number; htm
   const layout = page.layout_id ? store.records.get(page.layout_id) : undefined;
   const site = store.records.get('site');
   const css = [site?.published?.css, layout?.published?.css, design.published.css].filter(Boolean).join('\n');
-  const title = String(page.values?.['seo.title'] || page.name);
   let body = compose(layout?.published?.html, design.published.html || '');
   // Sign-in components: the runtime, in its preview mode here (the sandbox's
   // opaque origin): a switch shows the page to a guest or a sample visitor.
   if (hasAuth(body)) body += `\n<script src="${AUTH_RUNTIME_PATH}" defer></script>`;
+  // The carbon footprint badges' runtime, as luna-pages adds /runtime/co2.js.
+  if (hasCo2(body)) body += co2InlineTag();
+  // The site's accessibility widget, as luna-pages adds it to published pages.
+  body += a11yTag(store);
   return {
     status: 200,
-    html: `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${esc(title)}</title>\n<style>${css.replace(/<\/style/gi, '<\\/style')}</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`,
+    html: `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n${headOf(store, page)}\n<style>${css.replace(/<\/style/gi, '<\\/style')}</style>\n</head>\n<body>\n${body}\n</body>\n</html>\n`,
   };
 }

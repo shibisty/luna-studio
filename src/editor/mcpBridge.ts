@@ -7,6 +7,7 @@
  * There is no "run any JavaScript" method, on purpose.
  */
 import { toJpeg, toPng } from 'html-to-image';
+import { contentHandlers } from './mcpContent';
 
 type AnyEditor = any;
 
@@ -99,6 +100,7 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
       name: r.name,
       ...(r.slug != null ? { slug: r.slug } : {}),
       ...(r.parentId ? { parentId: r.parentId } : {}),
+      ...(r.dataOf ? { dataOf: r.dataOf } : {}),
       ...(r.position != null ? { position: r.position } : {}),
       ...(r.status ? { status: r.status } : {}),
       ...(r.values && Object.keys(r.values).length ? { values: r.values } : {}),
@@ -123,6 +125,26 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
         /* its own error */
       }
     };
+    /**
+     * grapesjs-storage reads a page's data after the page is open: until
+     * then its fields still show the page before. Waits for the open page's.
+     */
+    const dataSettled = async () => {
+      const p = pm();
+      const s = editor.ContentStorage;
+      if (!p || !s) return;
+      const id = p.getActiveId();
+      const rec = id && (await p.list()).find((r: any) => r.id === id);
+      if (!rec || (rec.kind || 'page') !== 'page' || rec.templateId) return;
+      const own = rec.dataOf && p.designOf ? (await p.designOf(id)) || rec : rec;
+      const tpl = own.values?.['storage.template'] || null;
+      for (let i = 0; i < 100; i++) {
+        const c = s.current();
+        if (c && c.recordId === id && (c.templateId || null) === tpl) return;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      throw new Error("The page's data did not load: try again.");
+    };
     const current = async () => {
       const p = pm();
       const id = p && p.getActiveId();
@@ -141,6 +163,7 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
     const frameSettled = () => new Promise((r) => setTimeout(r, 350));
 
     const handlers: Record<string, (p: any) => unknown> = {
+      ...contentHandlers({ editor, findComp, needPages, record, summary, historySettled, dataSettled }),
       async info() {
         const p = pm();
         const all = p ? await p.list() : [];
@@ -173,6 +196,7 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
         if (!['page', 'component'].includes(r.kind || 'page')) throw new Error('Only pages and components are opened: see list_records.');
         await historySettled(p);
         await p.open(q.id);
+        await dataSettled();
         return { open: await current(), componentCount: wrapper().find('*').length };
       },
       async create_record(q) {
@@ -200,6 +224,7 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
           rec = await p.create(init);
         }
         if (p.getActiveId() !== rec.id) await p.open(rec.id);
+        await dataSettled();
         if (q.html != null) editor.setComponents(q.html);
         if (q.css != null) editor.Css.addRules(q.css);
         return summary((await p.list()).find((x: any) => x.id === rec.id) || rec);
@@ -256,9 +281,18 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
         try {
           // grapesjs-pages opens the record to publish it; the open one comes back after.
           await historySettled(p);
+          // The data typed or written a moment ago goes out too.
+          if (editor.ContentStorage) await editor.ContentStorage.flush();
+          // Opened here, not by publish(): it would take the HTML before the page's data is in it.
+          if ((await record(id)).kind !== 'site' && p.getActiveId() !== id) await p.open(id);
+          await dataSettled();
+          const said = p.semantic?.check();
           const r = await p.publish(id);
-          if (was && p.getActiveId() !== was) await p.open(was);
-          return { ...summary(r), publishedAt: r.publishedAt, warnings };
+          if (was && p.getActiveId() !== was) {
+            await p.open(was);
+            await dataSettled();
+          }
+          return { ...summary(r), publishedAt: r.publishedAt, warnings, ...(said && (r.kind || 'page') === 'page' ? { schema: { items: said.items.map((x: any) => x.type), problems: said.problems } } : {}) };
         } finally {
           editor.off('pages-manager:published', on);
         }

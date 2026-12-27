@@ -27,7 +27,9 @@
     "grapesjs-pages.js",
     "grapesjs-storage.js",
     "grapesjs-forms.js",
-    "grapesjs-darkreader.js"
+    "grapesjs-darkreader.js",
+    "grapesjs-accessibility.js",
+    "grapesjs-co2.js"
   ],
   "styles": [
     "grapes.min.css",

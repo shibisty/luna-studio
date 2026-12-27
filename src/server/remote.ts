@@ -136,8 +136,25 @@ export class Remote {
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ grant_type: 'authorization_code', code, code_verifier: p.verifier, redirect_uri: p.redirect, client_id: CLIENT_ID }),
     });
-    const body = (await r.json().catch(() => ({}))) as any;
-    if (!r.ok || !body.access_token) throw new HttpError(502, body.error_description || body.error || `The dashboard answered ${r.status}.`);
+    const text = await r.text().catch(() => '');
+    let body: any = {};
+    try {
+      body = JSON.parse(text) || {};
+    } catch {
+      /* not JSON: something in front of the dashboard answered (a proxy, a password wall) */
+    }
+    if (!r.ok || !body.access_token) {
+      const said = body.error_description || body.error || body.message;
+      // What answered, so a wall in front of the dashboard is told apart from the dashboard itself.
+      const who = [r.headers.get('www-authenticate') && `WWW-Authenticate: ${r.headers.get('www-authenticate')}`, r.headers.get('server') && `Server: ${r.headers.get('server')}`]
+        .filter(Boolean)
+        .join(', ');
+      const snippet = said ? '' : text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+      throw new HttpError(
+        502,
+        `${said || `The dashboard answered ${r.status}`} (POST ${p.url}/studio/token${who ? `; ${who}` : ''})${snippet ? `: ${snippet}` : '.'}`,
+      );
+    }
     await this.load();
     const acc: Account = {
       url: p.url,
@@ -196,18 +213,20 @@ export class Remote {
     service: 'pages' | 'files' | 'forms',
     method: string,
     rest: string,
-    opts: { body?: unknown; ifMatch?: number | null; allow?: number[] } = {}
+    opts: { body?: unknown; ifMatch?: number | null; allow?: number[]; /** Not the current dashboard. */ url?: string } = {}
   ): Promise<{ status: number; body: T; version: number | null }> {
-    const a = await this.account();
+    const a = await this.account(opts.url);
     if (!a) throw new HttpError(401, 'Sign in to a Luna dashboard first.');
     if (!/^[a-z0-9-]{1,64}$/i.test(app)) throw new HttpError(400, 'Bad application id.');
     const headers: Record<string, string> = { Authorization: `Bearer ${a.token}`, Accept: 'application/json' };
-    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    // A form (an upload) sets its own type, with its boundary.
+    const form = opts.body instanceof FormData;
+    if (opts.body !== undefined && !form) headers['Content-Type'] = 'application/json';
     if (opts.ifMatch != null) headers['If-Match'] = `"${opts.ifMatch}"`;
     const r = await this.fetchImpl(`${a.url}/studio/v1/apps/${encodeURIComponent(app)}/${service}/api${rest}`, {
       method,
       headers,
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      body: opts.body === undefined ? undefined : form ? (opts.body as FormData) : JSON.stringify(opts.body),
       redirect: 'manual',
     });
     if (r.status === 401) {
