@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.8.0 (2026-12-31)
+
+### Export → Vue app and Angular app
+- Two new entries in Export ▾ (and `lunastudio export --vue | --angular [folder | file.zip]`),
+  next to the React app, with the same requirements: a route per page at its own address, the
+  pages rendered on the server and taken over in the browser, a server for Node or Deno (Hono)
+  that forwards the content API to Luna with the project's key, TypeScript, tests in the
+  project (`npm test`: the server, every page, the fields, every link), a PWA as an option.
+- **Vue:** Vue 3, vue-router, Pinia with Pinia Colada (the page fields fetched on the server and
+  handed over), Vite, vue-tsc; the pages and linked components as SFCs (`src/luna/`).
+- **Angular:** an Angular CLI project (Angular 22, @angular/build); SSR with AngularAppEngine
+  inside the Hono server (one `server.mjs` for Node and Deno); signals and HttpClient
+  (`httpResource`, the server's answers reused on hydration); the service worker for the PWA.
+  Linked components keep their wrapper as their host, so the markup stays as published.
+- What every target takes from the site (pages, components, CSS split, heads, site files,
+  images, runtimes) is shared (`src/export/model.ts`). Checked on a real site: every page
+  pixel-identical to the studio's published page in all three, client navigation without
+  reloads, no hydration errors.
+
+### Fixed
+- React export: copies of linked components keep their wrapper as published (it shows its
+  content, `display: contents`). Dropping it changed pages whose CSS counts children or names
+  the wrapper's class.
+
 ## 0.7.5 (2026-12-27)
 
 ### Publishing to a dashboard: images and icon fonts

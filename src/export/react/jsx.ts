@@ -202,18 +202,4 @@ export class JsxWriter {
   }
 }
 
-/** An identifier for a component or a page: "Docs top bar" → DocsTopBar. */
-export function componentName(label: string, taken: Set<string>, fallback = 'Part'): string {
-  let base = label
-    .normalize('NFKD')
-    .replace(/[^\w\s-]/g, ' ')
-    .split(/[\s_-]+/)
-    .filter(Boolean)
-    .map((w) => w[0].toUpperCase() + w.slice(1))
-    .join('');
-  if (!base || !/^[A-Za-z]/.test(base)) base = fallback + base;
-  let n = base;
-  for (let i = 2; taken.has(n); i++) n = base + i;
-  taken.add(n);
-  return n;
-}
+export { componentName } from '../model';

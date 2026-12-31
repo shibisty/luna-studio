@@ -59,6 +59,14 @@ const UI = {
     exportReactHint: 'The published pages as a React project: clean addresses, server rendering, Redux, Node or Deno, tests.',
     exportReactTitle: 'Export as a React app',
     exportReactText: 'A project you keep developing: a route per page at its own address, rendered on the server and taken over in the browser, Redux Toolkit for the content, a server for Node or Deno that talks to Luna with the project key. Only published pages are exported.',
+    exportVue: 'Vue app…',
+    exportVueHint: 'The published pages as a Vue project: clean addresses, server rendering, Pinia Colada, Node or Deno, tests.',
+    exportVueTitle: 'Export as a Vue app',
+    exportVueText: 'A project you keep developing: a route per page at its own address (vue-router), rendered on the server and taken over in the browser, Pinia with Pinia Colada for the content, a server for Node or Deno that talks to Luna with the project key. Only published pages are exported.',
+    exportAngular: 'Angular app…',
+    exportAngularHint: 'The published pages as an Angular project: clean addresses, server rendering, signals and HttpClient, Node or Deno, tests.',
+    exportAngularTitle: 'Export as an Angular app',
+    exportAngularText: 'A project you keep developing (Angular CLI): a route per page at its own address, rendered on the server and hydrated in the browser, signals and HttpClient for the content, a server for Node or Deno that talks to Luna with the project key. Only published pages are exported.',
     exportReactName: 'Project name',
     exportReactPwa: 'Installable app that works offline (PWA)',
     exportReactGo: 'Download ZIP',
@@ -140,6 +148,14 @@ const UI = {
     exportReactHint: 'Опубликованные страницы как проект React: ЧПУ, рендер на сервере, Redux, Node или Deno, тесты.',
     exportReactTitle: 'Экспорт в приложение React',
     exportReactText: 'Проект, который вы дальше развиваете сами: маршрут на каждую страницу по её адресу, рендер на сервере и продолжение работы в браузере, Redux Toolkit для контента, сервер для Node или Deno, который ходит в Luna с ключом проекта. Экспортируются только опубликованные страницы.',
+    exportVue: 'Приложение Vue…',
+    exportVueHint: 'Опубликованные страницы как проект Vue: ЧПУ, рендер на сервере, Pinia Colada, Node или Deno, тесты.',
+    exportVueTitle: 'Экспорт в приложение Vue',
+    exportVueText: 'Проект, который вы дальше развиваете сами: маршрут на каждую страницу по её адресу (vue-router), рендер на сервере и продолжение работы в браузере, Pinia с Pinia Colada для контента, сервер для Node или Deno, который ходит в Luna с ключом проекта. Экспортируются только опубликованные страницы.',
+    exportAngular: 'Приложение Angular…',
+    exportAngularHint: 'Опубликованные страницы как проект Angular: ЧПУ, рендер на сервере, signals и HttpClient, Node или Deno, тесты.',
+    exportAngularTitle: 'Экспорт в приложение Angular',
+    exportAngularText: 'Проект, который вы дальше развиваете сами (Angular CLI): маршрут на каждую страницу по её адресу, рендер на сервере и гидратация в браузере, signals и HttpClient для контента, сервер для Node или Deno, который ходит в Luna с ключом проекта. Экспортируются только опубликованные страницы.',
     exportReactName: 'Название проекта',
     exportReactPwa: 'Устанавливаемое приложение, работает офлайн (PWA)',
     exportReactGo: 'Скачать ZIP',
@@ -660,10 +676,16 @@ async function main(): Promise<void> {
     };
   }
 
-  // Local folder only: the published pages as a React project (SSR, Redux, Node or Deno; a PWA if ticked).
-  const exportReact = isRemote
+  // Local folder only: the published pages as an app project — React, Vue or Angular (SSR, Node or Deno;
+  // a PWA if ticked).
+  const APP_WORDS = {
+    react: { title: w.exportReactTitle, text: w.exportReactText },
+    vue: { title: w.exportVueTitle, text: w.exportVueText },
+    angular: { title: w.exportAngularTitle, text: w.exportAngularText },
+  };
+  const exportApp = isRemote
     ? null
-    : async () => {
+    : async (target: 'react' | 'vue' | 'angular') => {
         const dlg = el('dialog', { class: 'luna-dialog', 'aria-labelledby': 'react-title' });
         const name = el('input', { id: 'react-name', type: 'text', value: store.get('reactName') || state.site || 'site', autocomplete: 'off', spellcheck: 'false' });
         const pwa = el('input', { id: 'react-pwa', type: 'checkbox' });
@@ -671,8 +693,8 @@ async function main(): Promise<void> {
         const form = el(
           'form',
           { method: 'dialog' },
-          el('h2', { id: 'react-title' }, w.exportReactTitle),
-          el('p', { class: 'note' }, w.exportReactText),
+          el('h2', { id: 'react-title' }, APP_WORDS[target].title),
+          el('p', { class: 'note' }, APP_WORDS[target].text),
           el('label', { for: 'react-name' }, w.exportReactName),
           name,
           el('label', { class: 'check', for: 'react-pwa' }, pwa, el('span', {}, w.exportReactPwa)),
@@ -691,12 +713,12 @@ async function main(): Promise<void> {
         say(w.working);
         try {
           const q = new URLSearchParams({ name: name.value.trim(), pwa: pwa.checked ? '1' : '0' });
-          const r = await fetch(`/studio/api/export-react.zip?${q}`, { headers: HEADERS });
+          const r = await fetch(`/studio/api/export-${target}.zip?${q}`, { headers: HEADERS });
           if (!r.ok) {
             const body = await r.json().catch(() => null);
             throw new Error((body && body.error) || `HTTP ${r.status}`);
           }
-          const file = (r.headers.get('content-disposition')?.match(/filename="([^"]+)"/) || [])[1] || 'site-react.zip';
+          const file = (r.headers.get('content-disposition')?.match(/filename="([^"]+)"/) || [])[1] || `site-${target}.zip`;
           let notes: string[] = [];
           try {
             notes = JSON.parse(decodeURIComponent(r.headers.get('x-luna-export-report') || '%5B%5D'));
@@ -719,7 +741,13 @@ async function main(): Promise<void> {
   const exportMenu = menuButton(w.exportMenu, [
     { label: w.exportZip, hint: isRemote ? w.exportZipHintApp : w.exportZipHint, run: exportZip },
     ...(exportPages ? [{ label: w.exportPages, hint: w.exportPagesHint, run: () => void exportPages() }] : []),
-    ...(exportReact ? [{ label: w.exportReact, hint: w.exportReactHint, run: () => void exportReact() }] : []),
+    ...(exportApp
+      ? [
+          { label: w.exportReact, hint: w.exportReactHint, run: () => void exportApp('react') },
+          { label: w.exportVue, hint: w.exportVueHint, run: () => void exportApp('vue') },
+          { label: w.exportAngular, hint: w.exportAngularHint, run: () => void exportApp('angular') },
+        ]
+      : []),
     ...(pullFolder ? (['divider', { label: w.pull, hint: w.pullHint, run: () => void pullFolder!() }] as MenuItem[]) : []),
   ]);
   const importMenu = menuButton(w.importMenu, [

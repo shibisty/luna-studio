@@ -10,7 +10,10 @@ import path from 'node:path';
 import { readArchive } from 'grapesjs-site-pages/archive';
 import { importProject, packProject } from './projectArchive';
 import { SiteStore } from './siteStore';
-import { exportReact, exportReactZip, writeReactProject } from '../export/react';
+import { exportReact, writeReactProject } from '../export/react';
+import { exportVue, writeVueProject } from '../export/vue';
+import { exportAngular, writeAngularProject } from '../export/angular';
+import { zipExport } from '../export/model';
 import { mcpConfig, type StudioOptions } from './studio';
 import { listMcpRuns, projectLabel, projectPort, sameProject, type McpProject, type McpRun } from './mcpPort';
 import { createProject, findProject, siteDir, type Project, CONFIG_FILE } from './project';
@@ -28,6 +31,8 @@ Usage
   lunastudio mcp [options]           Claude's MCP server on stdio (Claude Code starts it)
   lunastudio export [file.zip]       the site as an archive a Luna dashboard imports
   lunastudio export --react [folder] the site as a React app (SSR, Redux, Node or Deno)
+  lunastudio export --vue [folder]   the site as a Vue app (SSR, Pinia Colada, Node or Deno)
+  lunastudio export --angular [folder] the site as an Angular app (SSR, signals, Node or Deno)
   lunastudio import <file.zip>       replace the site's designs with an archive's
   lunastudio help [command]          more about a command
 
@@ -100,7 +105,7 @@ Options
                  folder is always allowed. Uploaded files are public.
 `,
   export: `lunastudio export [file.zip] [--site <folder>]
-lunastudio export --react [folder | file.zip] [options]
+lunastudio export --react | --vue | --angular [folder | file.zip] [options]
 
 Writes the site as a grapesjs-pages archive (default <site name>-<date>.zip
 here); "-" writes it to stdout. A Luna dashboard imports it (Export / Import
@@ -113,8 +118,13 @@ forwards the content API to Luna with the project's key, Vite, TypeScript and
 tests (npm test). Into a folder (default ./<name>-react): a second export
 rewrites src/luna/ only and keeps your own files; or a .zip.
 
-Options (--react)
-  --pwa              installable, works offline (vite-plugin-pwa)
+With --vue: the same as a Vue project — vue-router, Pinia with Pinia Colada
+for the content (fetched on the server too), Vite, vue-tsc. With --angular:
+an Angular CLI project — the router, signals and HttpClient (httpResource),
+SSR with AngularAppEngine in the same Hono server for Node or Deno.
+
+Options (--react, --vue, --angular)
+  --pwa              installable, works offline (vite-plugin-pwa; @angular/service-worker)
   --name <name>      the npm package's name (default: the site's)
   --pages-url <url>  luna-pages for .env.example (default: the dashboard's)
   --key <pk_...>     the project's browser key for .env.example
@@ -349,12 +359,14 @@ async function siteFor(opts: Record<string, string | boolean>, project: Project 
 }
 
 async function cmdExport(argv: string[], project: Project | null): Promise<void> {
-  const { args, opts } = parseArgs(argv, ['site', 'name', 'pages-url', 'key'], ['react', 'pwa']);
+  const { args, opts } = parseArgs(argv, ['site', 'name', 'pages-url', 'key'], ['react', 'vue', 'angular', 'pwa']);
   if (opts.help) return void out(COMMAND_HELP.export);
+  const targets = (['react', 'vue', 'angular'] as const).filter((t) => opts[t]);
+  if (targets.length > 1) throw new Error('choose one of --react, --vue, --angular');
   const store = new SiteStore(await siteFor(opts, project));
   await store.load();
-  if (opts.react) return exportReactCommand(store, args, opts, project);
-  if (opts.pwa || opts.name || opts['pages-url'] || opts.key) throw new Error('--pwa, --name, --pages-url and --key go with --react');
+  if (targets.length) return exportAppCommand(targets[0], store, args, opts, project);
+  if (opts.pwa || opts.name || opts['pages-url'] || opts.key) throw new Error('--pwa, --name, --pages-url and --key go with --react, --vue or --angular');
   const bytes = await packProject(store, `luna-studio ${VERSION}`);
   if (args[0] === '-') return void process.stdout.write(Buffer.from(bytes));
   const name = (store.records.get('site')?.name || 'site').replace(/[^\p{L}\p{N}._-]+/gu, '-') || 'site';
@@ -363,27 +375,34 @@ async function cmdExport(argv: string[], project: Project | null): Promise<void>
   out(`${file} (${store.archiveRecords().length} records and the folder's content, forms and files; ${bytes.length} bytes)\n`);
 }
 
-/** `lunastudio export --react`: the React project into a folder or a ZIP. */
-async function exportReactCommand(store: SiteStore, args: string[], opts: Record<string, string | boolean>, project: Project | null): Promise<void> {
+const APP_EXPORTS = {
+  react: { make: exportReact, write: writeReactProject, dev: 'npm run dev     # http://localhost:3000' },
+  vue: { make: exportVue, write: writeVueProject, dev: 'npm run dev     # http://localhost:3000' },
+  angular: { make: exportAngular, write: writeAngularProject, dev: 'npm run dev     # ng serve, http://localhost:3000' },
+};
+
+/** `lunastudio export --react | --vue | --angular`: the app project into a folder or a ZIP. */
+async function exportAppCommand(target: keyof typeof APP_EXPORTS, store: SiteStore, args: string[], opts: Record<string, string | boolean>, project: Project | null): Promise<void> {
+  const t = APP_EXPORTS[target];
   const siteName = store.records.get('site')?.name;
   const name = typeof opts.name === 'string' ? opts.name : siteName && siteName !== 'site' ? siteName : project ? path.basename(project.root) : path.basename(path.dirname(store.dir));
   const dashboard = project?.config.dashboard;
   const pagesUrl = typeof opts['pages-url'] === 'string' ? opts['pages-url'] : dashboard && /\/\/dashboard\./.test(dashboard) ? dashboard.replace('//dashboard.', '//pages.') : undefined;
   const o = { name, pwa: !!opts.pwa, pagesUrl, key: typeof opts.key === 'string' ? opts.key : undefined, studioVersion: VERSION };
-  const target = args[0];
-  if (target && target.toLowerCase().endsWith('.zip')) {
-    const { zip, report } = await exportReactZip(store, o);
-    await fs.writeFile(path.resolve(target), zip);
-    out(`${path.resolve(target)} (${zip.length} bytes)\n`);
+  const file = args[0];
+  if (file && file.toLowerCase().endsWith('.zip')) {
+    const { zip, report } = zipExport(await t.make(store, o));
+    await fs.writeFile(path.resolve(file), zip);
+    out(`${path.resolve(file)} (${zip.length} bytes)\n`);
     return void printReport(report);
   }
-  const r = await exportReact(store, o);
+  const r = await t.make(store, o);
   const pkg = JSON.parse(r.files['package.json'] as string).name as string;
-  const dir = path.resolve(target || `${pkg}-react`);
-  const { written, kept } = await writeReactProject(dir, r);
+  const dir = path.resolve(args[0] || `${pkg}-${target}`);
+  const { written, kept } = await t.write(dir, r);
   out(`${dir}: ${r.pages} pages, ${written.length} files written${kept.length ? `, ${kept.length} of yours kept (${kept.slice(0, 4).join(', ')}${kept.length > 4 ? ', …' : ''})` : ''}\n`);
   printReport(r.report);
-  if (!kept.length) out(`\nNext:\n  cd ${path.relative(process.cwd(), dir) || '.'}\n  npm install\n  npm run dev     # http://localhost:3000\n  npm test\n`);
+  if (!kept.length) out(`\nNext:\n  cd ${path.relative(process.cwd(), dir) || '.'}\n  npm install\n  ${t.dev}\n  npm test\n`);
 }
 
 function printReport(report: string[]): void {
