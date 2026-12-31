@@ -19,6 +19,7 @@ import { buildSiteModel, kebab, siteMapTs, writeExport, zipExport, attr, type El
 import { constsTs, ngAttr, ngText, NgWriter } from './ngtpl';
 import * as T from './template';
 import { addE2e } from '../e2e';
+import { addElectron } from '../electron';
 
 export type AngularExportOptions = ExportOptions;
 
@@ -197,7 +198,8 @@ export async function exportAngular(store: SiteStore, o: AngularExportOptions = 
   gen('test/server.test.ts', T.testServer(t));
   gen('test/links.test.ts', T.TEST_LINKS);
   gen('README.md', T.readme({ ...t, pages: m.pages.length, report }));
-  return addE2e({ files, report, pages: m.pages.length }, { start: 'npm start' });
+  const r = addE2e({ files, report, pages: m.pages.length }, { start: 'npm start' });
+  return o.desktop ? addElectron(r, { target: 'angular', project: m.project, only: o.desktopOnly }) : r;
 }
 
 export async function exportAngularZip(store: SiteStore, o: AngularExportOptions = {}) {

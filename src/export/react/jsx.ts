@@ -45,6 +45,8 @@ const PROPS: Record<string, string> = {
   markerwidth: 'markerWidth', markerheight: 'markerHeight', refx: 'refX', refy: 'refY', stddeviation: 'stdDeviation', textlength: 'textLength',
 };
 /** Attributes React takes as booleans. */
+/** Props React types as numbers. */
+const NUMERIC = new Set(['rows', 'cols', 'tabIndex', 'maxLength', 'minLength', 'size', 'span', 'colSpan', 'rowSpan', 'start']);
 const BOOLEAN = new Set(['allowFullScreen', 'async', 'autoFocus', 'autoPlay', 'checked', 'controls', 'default', 'defer', 'disabled', 'hidden', 'loop', 'multiple', 'muted', 'noValidate', 'open', 'playsInline', 'readOnly', 'required', 'reversed', 'selected']);
 /** Form values React wants as defaults in an uncontrolled form. */
 const DEFAULTS: Record<string, Record<string, string>> = { input: { value: 'defaultValue', checked: 'defaultChecked' }, textarea: {}, select: {}, option: {} };
@@ -170,6 +172,8 @@ export class JsxWriter {
       }
       const p = propName(tag, a.name);
       if (BOOLEAN.has(p)) props.push(a.value === 'false' ? `${p}={false}` : p);
+      // React's types take these as numbers (rows="2" does not type-check).
+      else if (NUMERIC.has(p) && /^-?\d+$/.test(a.value.trim())) props.push(`${p}={${Number(a.value)}}`);
       else props.push(`${p}=${jsxValue(a.value)}`);
     }
     const open = `<${name}${props.length ? ' ' + props.join(' ') : ''}`;

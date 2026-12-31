@@ -29,6 +29,10 @@ export interface ExportOptions {
   pagesUrl?: string;
   key?: string;
   studioVersion?: string;
+  /** Also a desktop app (Electron) around it. */
+  desktop?: boolean;
+  /** Only the desktop app (Export → Desktop app): the web-only parts left out. */
+  desktopOnly?: boolean;
 }
 
 export interface ExportResult {

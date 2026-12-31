@@ -11,6 +11,7 @@ import { exportReactZip } from '../export/react';
 import { exportVueZip } from '../export/vue';
 import { exportAngularZip } from '../export/angular';
 import { exportSvelteZip } from '../export/svelte';
+import { exportDesktopZip } from '../export/desktop';
 import { ContentStore, contentApi } from './contentStore';
 import { FormsStore, formsApi } from './formsStore';
 import { normalizeDashboard, Remote } from './remote';
@@ -260,19 +261,21 @@ export function createStudio(opts: StudioOptions): Studio {
       res.setHeader('Cache-Control', 'no-store');
       return void res.end(Buffer.from(bytes));
     }
-    const appExport = /^\/studio\/api\/export-(react|vue|angular|svelte)\.zip$/.exec(p);
+    const appExport = /^\/studio\/api\/export-(react|vue|angular|svelte|desktop)\.zip$/.exec(p);
     if (appExport && method === 'GET') {
-      // The published pages as an app project (src/export/<react|vue|angular|svelte>): SSR, a server for Node or Deno,
+      // The published pages as an app project (src/export/<react|vue|angular|svelte>, desktop: Electron around React): SSR, a server for Node or Deno,
       // the content through it, tests; optionally a PWA.
       await store.flush();
       const q = queryOf(req);
-      const target = appExport[1] as 'react' | 'vue' | 'angular' | 'svelte';
-      const zipOf = { react: exportReactZip, vue: exportVueZip, angular: exportAngularZip, svelte: exportSvelteZip }[target];
+      const target = appExport[1] as 'react' | 'vue' | 'angular' | 'svelte' | 'desktop';
+      const zipOf = { react: exportReactZip, vue: exportVueZip, angular: exportAngularZip, svelte: exportSvelteZip, desktop: exportDesktopZip }[target];
+      const desktop = target !== 'desktop' && q.get('desktop') === '1';
       let out: { zip: Uint8Array; name: string; report: string[] };
       try {
         out = await zipOf(store, {
           name: q.get('name') || undefined,
           pwa: q.get('pwa') === '1',
+          desktop,
           pagesUrl: q.get('pagesUrl') || undefined,
           key: q.get('key') || undefined,
           studioVersion: STUDIO_VERSION,
@@ -282,7 +285,7 @@ export function createStudio(opts: StudioOptions): Studio {
       }
       res.statusCode = 200;
       res.setHeader('Content-Type', 'application/zip');
-      res.setHeader('Content-Disposition', `attachment; filename="${out.name}-${target}.zip"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${out.name}-${target}${desktop ? '-desktop' : ''}.zip"`);
       res.setHeader('Cache-Control', 'no-store');
       // The notes (what was left out) for the status line, as JSON in a header (URI-encoded).
       res.setHeader('X-Luna-Export-Report', encodeURIComponent(JSON.stringify(out.report)));

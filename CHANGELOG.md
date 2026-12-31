@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.10.0 (2026-12-31)
+
+### Export → desktop app (Electron)
+- **Desktop app…** in Export ▾ (and `lunastudio export --desktop`): the site as a desktop app for
+  Windows, macOS and Linux, React inside. The React, Vue, Angular and Svelte dialogs get a
+  checkbox **Also a desktop app (Electron)** (`--desktop` next to `--react | --vue | --angular |
+  --svelte`): the same project, with `electron/` added.
+- The app's own built server runs inside the app (Electron's `utilityProcess`) on 127.0.0.1 only,
+  on a port derived from the name so the window's storage survives restarts; the window, with
+  context isolation and the sandbox, opens it. Links to other sites open in the system browser.
+- Offline: the server reaches luna-pages through a small cache in the main process
+  (`electron/lunaCache.mjs`); what Luna answered is kept on disk and answered again without a network.
+- Deep links `<name>://about` (one instance of the app), the menu (Home, Back/Forward, zoom), the
+  tray, the window's size and place remembered.
+- Installers with electron-builder (NSIS, dmg, AppImage; `npm run desktop:dist`), updates with
+  electron-updater when built with `LUNA_UPDATE_URL`. A generated placeholder icon.
+- `npm run test:desktop`: Playwright drives Electron — the window, the menu, a link without reload,
+  a deep link, the content still there when Luna is gone.
+- The built servers take `HOST` (React, Vue, Angular; Svelte already did); Angular's starts when
+  `LUNA_SERVE=1`.
+
+### Fixed
+- React export: `rows`, `tabIndex`, `maxLength`… are written as numbers (`rows={2}`): the project
+  type-checks with forms that have them.
+
 ## 0.9.0 (2026-12-31)
 
 ### Export → Svelte app

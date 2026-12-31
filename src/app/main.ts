@@ -73,6 +73,11 @@ const UI = {
     exportSvelteText: 'A project you keep developing (SvelteKit): every page at its own address, rendered on the server and taken over in the browser, the content through SvelteKit’s load, a server for Node or Deno that talks to Luna with the project key, browser tests to run before production. Only published pages are exported.',
     exportReactName: 'Project name',
     exportReactPwa: 'Installable app that works offline (PWA)',
+    exportDesktopToo: 'Also a desktop app (Electron): Windows, macOS, Linux',
+    exportDesktop: 'Desktop app…',
+    exportDesktopHint: 'The published pages as a desktop app (Electron, React inside): Windows, macOS and Linux installers, offline content, deep links, updates, tests.',
+    exportDesktopTitle: 'Export as a desktop app',
+    exportDesktopText: 'A project you keep developing: an Electron app for Windows, macOS and Linux with the site’s pages inside (React, rendered by the app’s own server on this machine), the content cached for offline use, deep links, the menu and the tray, installers and updates (electron-builder). Only published pages are exported.',
     exportReactGo: 'Download ZIP',
     exportReactDone: 'Downloaded %s: npm install, npm run dev.',
     cancel: 'Cancel',
@@ -166,6 +171,11 @@ const UI = {
     exportSvelteText: 'Проект, который вы дальше развиваете сами (SvelteKit): каждая страница по своему адресу, рендер на сервере и продолжение работы в браузере, контент через load из SvelteKit, сервер для Node или Deno, который ходит в Luna с ключом проекта, браузерные тесты для проверки перед продом. Экспортируются только опубликованные страницы.',
     exportReactName: 'Название проекта',
     exportReactPwa: 'Устанавливаемое приложение, работает офлайн (PWA)',
+    exportDesktopToo: 'Ещё и десктопное приложение (Electron): Windows, macOS, Linux',
+    exportDesktop: 'Десктопное приложение…',
+    exportDesktopHint: 'Опубликованные страницы как десктопное приложение (Electron, внутри React): установщики для Windows, macOS и Linux, контент офлайн, deep links, обновления, тесты.',
+    exportDesktopTitle: 'Экспорт в десктопное приложение',
+    exportDesktopText: 'Проект, который вы дальше развиваете сами: приложение Electron для Windows, macOS и Linux со страницами сайта внутри (React, рендер собственным сервером приложения на этом компьютере), контент кэшируется для работы офлайн, deep links, меню и трей, установщики и обновления (electron-builder). Экспортируются только опубликованные страницы.',
     exportReactGo: 'Скачать ZIP',
     exportReactDone: 'Скачано %s: npm install, npm run dev.',
     cancel: 'Отмена',
@@ -691,14 +701,19 @@ async function main(): Promise<void> {
     vue: { title: w.exportVueTitle, text: w.exportVueText },
     angular: { title: w.exportAngularTitle, text: w.exportAngularText },
     svelte: { title: w.exportSvelteTitle, text: w.exportSvelteText },
+    desktop: { title: w.exportDesktopTitle, text: w.exportDesktopText },
   };
   const exportApp = isRemote
     ? null
-    : async (target: 'react' | 'vue' | 'angular' | 'svelte') => {
+    : async (target: 'react' | 'vue' | 'angular' | 'svelte' | 'desktop') => {
         const dlg = el('dialog', { class: 'luna-dialog', 'aria-labelledby': 'react-title' });
         const name = el('input', { id: 'react-name', type: 'text', value: store.get('reactName') || state.site || 'site', autocomplete: 'off', spellcheck: 'false' });
         const pwa = el('input', { id: 'react-pwa', type: 'checkbox' });
         pwa.checked = store.get('reactPwa') === '1';
+        const desktop = el('input', { id: 'react-desktop', type: 'checkbox' });
+        desktop.checked = store.get('reactDesktop') === '1';
+        // The desktop app alone has neither option: it is the desktop app, without a PWA.
+        const options = target === 'desktop' ? [] : [el('label', { class: 'check', for: 'react-pwa' }, pwa, el('span', {}, w.exportReactPwa)), el('label', { class: 'check', for: 'react-desktop' }, desktop, el('span', {}, w.exportDesktopToo))];
         const form = el(
           'form',
           { method: 'dialog' },
@@ -706,7 +721,7 @@ async function main(): Promise<void> {
           el('p', { class: 'note' }, APP_WORDS[target].text),
           el('label', { for: 'react-name' }, w.exportReactName),
           name,
-          el('label', { class: 'check', for: 'react-pwa' }, pwa, el('span', {}, w.exportReactPwa)),
+          ...options,
           el('div', { class: 'actions' }, el('button', { type: 'submit', value: 'cancel' }, w.cancel), el('button', { type: 'submit', value: 'go', class: 'primary', autofocus: '' }, w.exportReactGo))
         );
         dlg.append(form);
@@ -719,9 +734,10 @@ async function main(): Promise<void> {
         if (!go) return;
         store.set('reactName', name.value.trim());
         store.set('reactPwa', pwa.checked ? '1' : '0');
+        if (target !== 'desktop') store.set('reactDesktop', desktop.checked ? '1' : '0');
         say(w.working);
         try {
-          const q = new URLSearchParams({ name: name.value.trim(), pwa: pwa.checked ? '1' : '0' });
+          const q = new URLSearchParams({ name: name.value.trim(), pwa: target !== 'desktop' && pwa.checked ? '1' : '0', desktop: target !== 'desktop' && desktop.checked ? '1' : '0' });
           const r = await fetch(`/studio/api/export-${target}.zip?${q}`, { headers: HEADERS });
           if (!r.ok) {
             const body = await r.json().catch(() => null);
@@ -756,6 +772,7 @@ async function main(): Promise<void> {
           { label: w.exportVue, hint: w.exportVueHint, run: () => void exportApp('vue') },
           { label: w.exportAngular, hint: w.exportAngularHint, run: () => void exportApp('angular') },
           { label: w.exportSvelte, hint: w.exportSvelteHint, run: () => void exportApp('svelte') },
+          { label: w.exportDesktop, hint: w.exportDesktopHint, run: () => void exportApp('desktop') },
         ]
       : []),
     ...(pullFolder ? (['divider', { label: w.pull, hint: w.pullHint, run: () => void pullFolder!() }] as MenuItem[]) : []),

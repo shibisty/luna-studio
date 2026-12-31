@@ -362,10 +362,12 @@ export function createServer(o: Partial<ServerOptions> = {}) {
 
 const app = createServer();
 
-if (isMainModule(import.meta.url) || env('pm_id')) {
+// LUNA_SERVE=1: started by another program (the desktop app's main process).
+if (isMainModule(import.meta.url) || env('pm_id') || env('LUNA_SERVE')) {
   const port = Number(env('PORT') || 3000);
-  if (typeof Deno !== 'undefined') Deno.serve({ port }, app.fetch);
-  else serve({ fetch: app.fetch, port }, (info) => console.log(\`http://localhost:\${info.port}\`));
+  const hostname = env('HOST') || undefined;
+  if (typeof Deno !== 'undefined') Deno.serve({ port, hostname }, app.fetch);
+  else serve({ fetch: app.fetch, port, hostname }, (info) => console.log(\`http://localhost:\${info.port}\`));
 }
 
 /** For the Angular CLI (\`ng serve\`, the build). */

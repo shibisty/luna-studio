@@ -217,6 +217,12 @@ describe('the studio route', () => {
       r = await fetch(`${base}/studio/api/export-svelte.zip?name=shop`, { headers: H });
       expect(r.headers.get('content-disposition')).toContain('shop-svelte.zip');
       expect(strFromU8(unzipSync(new Uint8Array(await r.arrayBuffer()))['shop/src/luna/pages/Home.svelte'])).toContain('<h1>Hi</h1>');
+      r = await fetch(`${base}/studio/api/export-svelte.zip?name=shop&desktop=1`, { headers: H });
+      expect(r.headers.get('content-disposition')).toContain('shop-svelte-desktop.zip');
+      expect(unzipSync(new Uint8Array(await r.arrayBuffer()))['shop/electron/main.mjs']).toBeDefined();
+      r = await fetch(`${base}/studio/api/export-desktop.zip?name=shop`, { headers: H });
+      expect(r.headers.get('content-disposition')).toContain('shop-desktop.zip');
+      expect(strFromU8(unzipSync(new Uint8Array(await r.arrayBuffer()))['shop/package.json'])).toContain('"electron"');
     } finally {
       await studio.store.flush();
       await new Promise<void>((r) => server.close(() => r()));

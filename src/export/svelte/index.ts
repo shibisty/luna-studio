@@ -15,6 +15,7 @@
  */
 import type { SiteStore } from '../../server/siteStore';
 import { addE2e } from '../e2e';
+import { addElectron } from '../electron';
 import { attr, buildSiteModel, siteMapTs, writeExport, zipExport, type Element, type ExportOptions, type ExportResult } from '../model';
 import { constsTs, SvelteWriter, svelteText } from './markup';
 import * as T from './template';
@@ -176,7 +177,8 @@ export async function exportSvelte(store: SiteStore, o: SvelteExportOptions = {}
   gen('test/server.test.ts', T.testServer());
   gen('test/links.test.ts', T.TEST_LINKS);
   gen('README.md', T.readme({ ...t, pages: m.pages.length, report }));
-  return addE2e({ files, report, pages: m.pages.length }, { start: 'npm start' });
+  const r = addE2e({ files, report, pages: m.pages.length }, { start: 'npm start' });
+  return o.desktop ? addElectron(r, { target: 'svelte', project: m.project, only: o.desktopOnly }) : r;
 }
 
 export async function exportSvelteZip(store: SiteStore, o: SvelteExportOptions = {}) {

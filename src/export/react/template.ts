@@ -315,7 +315,8 @@ const app = createApp({
 });
 
 const port = Number(process.env.PORT || 3000);
-serve({ fetch: app.fetch, port }, (info) => console.log(\`http://localhost:\${info.port}\`));
+// HOST: 127.0.0.1 keeps it to this machine (the desktop app does); all interfaces by default.
+serve({ fetch: app.fetch, port, hostname: process.env.HOST || undefined }, (info) => console.log(\`http://localhost:\${info.port}\`));
 `;
 
 export const SERVER_DENO = `/**

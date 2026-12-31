@@ -17,6 +17,7 @@ import { buildSiteModel, siteMapTs, writeExport, zipExport, attr, type Element, 
 import { constsTs, VueWriter } from './sfc';
 import * as T from './template';
 import { addE2e } from '../e2e';
+import { addElectron } from '../electron';
 
 export type VueExportOptions = ExportOptions;
 
@@ -169,7 +170,8 @@ export async function exportVue(store: SiteStore, o: VueExportOptions = {}): Pro
   gen('test/server.test.ts', T.TEST_SERVER);
   gen('test/links.test.ts', T.TEST_LINKS);
   gen('README.md', T.readme({ ...t, pages: m.pages.length, report }));
-  return addE2e({ files, report, pages: m.pages.length }, { start: 'npm start' });
+  const r = addE2e({ files, report, pages: m.pages.length }, { start: 'npm start' });
+  return o.desktop ? addElectron(r, { target: 'vue', project: m.project, only: o.desktopOnly }) : r;
 }
 
 export async function exportVueZip(store: SiteStore, o: VueExportOptions = {}) {

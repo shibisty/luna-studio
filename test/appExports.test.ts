@@ -11,6 +11,8 @@ import { NgWriter } from '../src/export/angular/ngtpl';
 import { exportSvelte, exportSvelteZip, writeSvelteProject } from '../src/export/svelte';
 import { SvelteWriter } from '../src/export/svelte/markup';
 import { exportReact } from '../src/export/react';
+import { exportDesktop } from '../src/export/desktop';
+import { iconPng, schemeOf } from '../src/export/electron';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 
@@ -273,5 +275,53 @@ describe('browser tests in every exported app', () => {
       // A heading that is a field is not the page's text (Luna fills it).
       expect(site).toMatch(/path: "\/docs", [^\n]*text: undefined/);
     }
+  });
+});
+
+describe('the desktop app (Electron)', () => {
+  it('adds Electron to any of the four exports: the server inside, the cache, deep links, installers, its test', async () => {
+    for (const [make, entry] of [
+      [exportReact, 'dist/server/node.js'],
+      [exportVue, 'dist/server/node.js'],
+      [exportAngular, 'dist/my-site/server/server.mjs'],
+      [exportSvelte, 'build/index.js'],
+    ] as const) {
+      const r = await make(store, { name: 'My site', desktop: true, pagesUrl: 'https://pages.example.com', key: 'pk_live' });
+      const pkg = JSON.parse(text(r.files['package.json']));
+      expect(pkg.main).toBe('electron/main.mjs');
+      expect(pkg.devDependencies).toHaveProperty('electron');
+      expect(pkg.devDependencies).toHaveProperty('electron-builder');
+      expect(pkg.dependencies).toHaveProperty('electron-updater');
+      expect(pkg.scripts.desktop).toBe('npm run build && electron .');
+      expect(pkg.scripts['desktop:dist']).toContain('electron-builder');
+      const main = text(r.files['electron/main.mjs']);
+      expect(main).toContain(`path.join(root, ${JSON.stringify(entry)})`);
+      expect(main).toContain('const SCHEME = "my-site";');
+      expect(main).toContain("HOST: '127.0.0.1'");
+      expect(JSON.parse(text(r.files['electron/luna.config.json']))).toEqual({ pagesUrl: 'https://pages.example.com', key: 'pk_live' });
+      expect(text(r.files['electron-builder.config.cjs'])).toContain('schemes: ["my-site"]');
+      expect(text(r.files['e2e-desktop/desktop.spec.ts'])).toContain('`my-site:/${target.path}`');
+      expect(r.files['electron/icon.png']).toBeInstanceOf(Uint8Array);
+      expect(text(r.files['README.md'])).toContain('## The desktop app (Electron)');
+    }
+    // Without the option, no Electron.
+    expect((await exportVue(store)).files['electron/main.mjs']).toBeUndefined();
+  });
+
+  it('exports the desktop app alone: React inside, no PWA, no Deno', async () => {
+    const r = await exportDesktop(store, { pwa: true });
+    const pkg = JSON.parse(text(r.files['package.json']));
+    expect(pkg.dependencies).toHaveProperty('react');
+    expect(pkg.devDependencies).not.toHaveProperty('vite-plugin-pwa');
+    expect(pkg.scripts['start:deno']).toBeUndefined();
+    expect(r.files['server/deno.ts']).toBeUndefined();
+    expect(text(r.files['README.md']).indexOf('## The desktop app')).toBeLessThan(text(r.files['README.md']).indexOf('## Run'));
+  });
+
+  it('makes a URL scheme and a PNG icon', () => {
+    expect(schemeOf('fresh-house-cleaning')).toBe('fresh-house-cleaning');
+    expect(schemeOf('123 shop')).toBe('luna123shop');
+    const png = iconPng('#1976d2', 64);
+    expect([...png.slice(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
   });
 });

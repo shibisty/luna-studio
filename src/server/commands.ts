@@ -14,6 +14,7 @@ import { exportReact, writeReactProject } from '../export/react';
 import { exportVue, writeVueProject } from '../export/vue';
 import { exportAngular, writeAngularProject } from '../export/angular';
 import { exportSvelte, writeSvelteProject } from '../export/svelte';
+import { exportDesktop, writeDesktopProject } from '../export/desktop';
 import { zipExport } from '../export/model';
 import { mcpConfig, type StudioOptions } from './studio';
 import { listMcpRuns, projectLabel, projectPort, sameProject, type McpProject, type McpRun } from './mcpPort';
@@ -35,6 +36,7 @@ Usage
   lunastudio export --vue [folder]   the site as a Vue app (SSR, Pinia Colada, Node or Deno)
   lunastudio export --angular [folder] the site as an Angular app (SSR, signals, Node or Deno)
   lunastudio export --svelte [folder] the site as a SvelteKit app (SSR, load, Node or Deno)
+  lunastudio export --desktop [folder] the site as a desktop app (Electron: Windows, macOS, Linux)
   lunastudio import <file.zip>       replace the site's designs with an archive's
   lunastudio help [command]          more about a command
 
@@ -107,7 +109,8 @@ Options
                  folder is always allowed. Uploaded files are public.
 `,
   export: `lunastudio export [file.zip] [--site <folder>]
-lunastudio export --react | --vue | --angular | --svelte [folder | file.zip] [options]
+lunastudio export --react | --vue | --angular | --svelte [--desktop] [folder | file.zip] [options]
+lunastudio export --desktop [folder | file.zip] [options]
 
 Writes the site as a grapesjs-pages archive (default <site name>-<date>.zip
 here); "-" writes it to stdout. A Luna dashboard imports it (Export / Import
@@ -128,11 +131,17 @@ SSR with AngularAppEngine in the same Hono server for Node or Deno. With
 from SvelteKit's load (on the server, reused in the browser), adapter-node
 for Node or Deno, svelte-check.
 
+With --desktop: a desktop app (Electron) as well — the app's server inside
+it on 127.0.0.1, an offline cache of the content, deep links (<name>://page),
+the menu, the tray, installers (electron-builder) and updates
+(electron-updater); npm run desktop, npm run test:desktop, npm run
+desktop:dist. Alone, --desktop exports the desktop app on React.
+
 Every app has browser tests too (Playwright, e2e/): npm run test:e2e builds
 it and checks every page, the links, the fields, 404 and the PWA with a
 fake Luna; BASE_URL=https://… npx playwright test checks a deployed one.
 
-Options (--react, --vue, --angular, --svelte)
+Options (--react, --vue, --angular, --svelte, --desktop)
   --pwa              installable, works offline (vite-plugin-pwa; @angular/service-worker;
                      SvelteKit's service worker)
   --name <name>      the npm package's name (default: the site's)
@@ -369,14 +378,14 @@ async function siteFor(opts: Record<string, string | boolean>, project: Project 
 }
 
 async function cmdExport(argv: string[], project: Project | null): Promise<void> {
-  const { args, opts } = parseArgs(argv, ['site', 'name', 'pages-url', 'key'], ['react', 'vue', 'angular', 'svelte', 'pwa']);
+  const { args, opts } = parseArgs(argv, ['site', 'name', 'pages-url', 'key'], ['react', 'vue', 'angular', 'svelte', 'desktop', 'pwa']);
   if (opts.help) return void out(COMMAND_HELP.export);
   const targets = (['react', 'vue', 'angular', 'svelte'] as const).filter((t) => opts[t]);
   if (targets.length > 1) throw new Error('choose one of --react, --vue, --angular, --svelte');
   const store = new SiteStore(await siteFor(opts, project));
   await store.load();
-  if (targets.length) return exportAppCommand(targets[0], store, args, opts, project);
-  if (opts.pwa || opts.name || opts['pages-url'] || opts.key) throw new Error('--pwa, --name, --pages-url and --key go with --react, --vue, --angular or --svelte');
+  if (targets.length || opts.desktop) return exportAppCommand(targets[0] || 'desktop', store, args, opts, project);
+  if (opts.pwa || opts.name || opts['pages-url'] || opts.key) throw new Error('--pwa, --name, --pages-url and --key go with --react, --vue, --angular, --svelte or --desktop');
   const bytes = await packProject(store, `luna-studio ${VERSION}`);
   if (args[0] === '-') return void process.stdout.write(Buffer.from(bytes));
   const name = (store.records.get('site')?.name || 'site').replace(/[^\p{L}\p{N}._-]+/gu, '-') || 'site';
@@ -390,6 +399,7 @@ const APP_EXPORTS = {
   vue: { make: exportVue, write: writeVueProject, dev: 'npm run dev     # http://localhost:3000' },
   angular: { make: exportAngular, write: writeAngularProject, dev: 'npm run dev     # ng serve, http://localhost:3000' },
   svelte: { make: exportSvelte, write: writeSvelteProject, dev: 'npm run dev     # vite dev, http://localhost:3000' },
+  desktop: { make: exportDesktop, write: writeDesktopProject, dev: 'npm run desktop # builds and opens the app' },
 };
 
 /** `lunastudio export --react | --vue | --angular | --svelte`: the app project into a folder or a ZIP. */
@@ -399,7 +409,8 @@ async function exportAppCommand(target: keyof typeof APP_EXPORTS, store: SiteSto
   const name = typeof opts.name === 'string' ? opts.name : siteName && siteName !== 'site' ? siteName : project ? path.basename(project.root) : path.basename(path.dirname(store.dir));
   const dashboard = project?.config.dashboard;
   const pagesUrl = typeof opts['pages-url'] === 'string' ? opts['pages-url'] : dashboard && /\/\/dashboard\./.test(dashboard) ? dashboard.replace('//dashboard.', '//pages.') : undefined;
-  const o = { name, pwa: !!opts.pwa, pagesUrl, key: typeof opts.key === 'string' ? opts.key : undefined, studioVersion: VERSION };
+  const desktop = target !== 'desktop' && !!opts.desktop;
+  const o = { name, pwa: !!opts.pwa, desktop, pagesUrl, key: typeof opts.key === 'string' ? opts.key : undefined, studioVersion: VERSION };
   const file = args[0];
   if (file && file.toLowerCase().endsWith('.zip')) {
     const { zip, report } = zipExport(await t.make(store, o));
@@ -409,11 +420,11 @@ async function exportAppCommand(target: keyof typeof APP_EXPORTS, store: SiteSto
   }
   const r = await t.make(store, o);
   const pkg = JSON.parse(r.files['package.json'] as string).name as string;
-  const dir = path.resolve(args[0] || `${pkg}-${target}`);
+  const dir = path.resolve(args[0] || `${pkg}-${target}${desktop ? '-desktop' : ''}`);
   const { written, kept } = await t.write(dir, r);
   out(`${dir}: ${r.pages} pages, ${written.length} files written${kept.length ? `, ${kept.length} of yours kept (${kept.slice(0, 4).join(', ')}${kept.length > 4 ? ', …' : ''})` : ''}\n`);
   printReport(r.report);
-  if (!kept.length) out(`\nNext:\n  cd ${path.relative(process.cwd(), dir) || '.'}\n  npm install\n  ${t.dev}\n  npm test\n  npm run e2e:install   # once: the browser for the tests below\n  npm run test:e2e      # in a browser, before production\n`);
+  if (!kept.length) out(`\nNext:\n  cd ${path.relative(process.cwd(), dir) || '.'}\n  npm install\n  ${t.dev}\n  npm test\n  npm run e2e:install   # once: the browser for the tests below\n  npm run test:e2e      # in a browser, before production\n${desktop ? '  npm run desktop       # the desktop app\n' : ''}${desktop || target === 'desktop' ? '  npm run test:desktop  # the desktop app, tested in Electron\n' : ''}`);
 }
 
 function printReport(report: string[]): void {
