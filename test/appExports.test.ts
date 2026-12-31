@@ -8,6 +8,9 @@ import { exportVue, exportVueZip, writeVueProject } from '../src/export/vue';
 import { exportAngular } from '../src/export/angular';
 import { VueWriter } from '../src/export/vue/sfc';
 import { NgWriter } from '../src/export/angular/ngtpl';
+import { exportSvelte, exportSvelteZip, writeSvelteProject } from '../src/export/svelte';
+import { SvelteWriter } from '../src/export/svelte/markup';
+import { exportReact } from '../src/export/react';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 
@@ -172,5 +175,103 @@ describe('export to Angular', () => {
     expect(JSON.parse(text(pwa.files['angular.json'])).projects['my-site'].architect.build.options.serviceWorker).toBe('ngsw-config.json');
     expect(text(pwa.files['src/app/app.config.ts'])).toContain("provideServiceWorker('ngsw-worker.js'");
     expect(pwa.files['public/manifest.webmanifest']).toBeDefined();
+  });
+});
+
+describe('export to Svelte', () => {
+  it('makes a lazy page per address behind one SvelteKit route, and a component per linked component', async () => {
+    const r = await exportSvelte(store, { studioVersion: '9.9.9' });
+    expect(r.pages).toBe(4);
+    const routes = text(r.files['src/luna/routes.ts']);
+    expect(routes).toContain(`path: "/docs/install", key: "docs-install"`);
+    expect(routes).toContain("component: () => import('./pages/InstallGuide.svelte')");
+    expect(routes).not.toContain('Draft');
+    expect(text(r.files['src/luna/styles.ts'])).toContain("import './pages/Home.css';");
+    expect(text(r.files['src/routes/[...path]/+page.ts'])).toContain('error(404');
+    const home = text(r.files['src/luna/pages/Home.svelte']);
+    expect(home).toContain(`<div data-gjsp-component="${ID(9)}" id="c1"><SiteHeader /></div>`);
+    expect(home).toContain("import SiteHeader from '../components/SiteHeader.svelte';");
+    expect(home).toContain('<pre>a\n  b &#123;c&#125;</pre>');
+    expect(home).toMatch(/<img src="\/luna-assets\/[0-9a-f]{12}\.png" alt="dot" \/>/);
+    expect(home).toContain('<button>Hi</button>');
+    expect(home).not.toContain('alert');
+    // SvelteKit navigates in the app for every <a> to the same origin: links stay as published.
+    expect(text(r.files['src/luna/components/SiteHeader.svelte'])).toContain('<a href="/" class="brand">Site</a><a href="/docs">Docs</a>');
+    // Files SvelteKit serves at the root are in static/.
+    expect(Object.keys(r.files).some((f) => /^static\/luna-assets\/[0-9a-f]{12}\.png$/.test(f))).toBe(true);
+    expect(Object.keys(r.files).some((f) => f.startsWith('public/'))).toBe(false);
+  });
+
+  it('binds fields to what load fetched, published content as the placeholder', async () => {
+    const r = await exportSvelte(store);
+    const docs = text(r.files['src/luna/pages/Docs.svelte']);
+    expect(docs).toContain('const f = $derived(pageFields(fields));');
+    expect(docs).toContain('<h1 data-field="title" data-field-type="text">{#if f.has("title")}{f.str("title")}{:else}Docs title{/if}</h1>');
+    expect(docs).toContain('{#if f.has("body")}<div data-field="body" data-field-type="richtext">{@html f.str("body")}</div>{:else}');
+    expect(text(r.files['src/luna/routes.ts'])).toMatch(/path: "\/docs", [^\n]*fields: true/);
+  });
+
+  it('keeps Svelte from reading the markup as its own', () => {
+    const notes: string[] = [];
+    const w = new SvelteWriter({ report: (m) => notes.push(m) });
+    expect(w.fragment('<p onclick="go()" bind:value="x" title="{t}">a {b} }</p>')).toBe('<p title="&#123;t&#125;">a &#123;b&#125; &#125;</p>');
+    expect(notes).toHaveLength(2);
+    expect(w.fragment('<script type="application/json" data-luna-darkreader>{"on":true}</script><script>x()</script>')).toBe('{@html json0}');
+    expect(w.consts.get('json0')).toBe('<script type="application/json" data-luna-darkreader="">{"on":true}</script>');
+  });
+
+  it('writes the project: SvelteKit with adapter-node, the proxy in the server hook, tests, the service worker when asked', async () => {
+    const plain = await exportSvelte(store, { name: 'My site' });
+    const pkg = JSON.parse(text(plain.files['package.json']));
+    expect(pkg.name).toBe('my-site');
+    expect(pkg.devDependencies).toHaveProperty('@sveltejs/adapter-node');
+    expect(pkg.scripts.start).toBe('node build');
+    for (const f of ['src/hooks.server.ts', 'src/env.ts', 'src/app/lunaProxy.ts', 'src/routes/+layout.svelte', 'src/routes/[...path]/+page.svelte', 'test/server.test.ts', 'test/proxy.test.ts', 'test/links.test.ts'])
+      expect(plain.files[f], f).toBeDefined();
+    expect(text(plain.files['src/hooks.server.ts'])).toContain("from '$app/env/private'");
+    expect(plain.files['src/service-worker/index.ts']).toBeUndefined();
+    const pwa = await exportSvelte(store, { pwa: true });
+    expect(pwa.files['src/service-worker/index.ts']).toBeDefined();
+    expect(pwa.files['static/manifest.webmanifest']).toBeDefined();
+    expect(text(pwa.files['src/app.html'])).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
+    const { zip, name } = await exportSvelteZip(store, { name: 'shop' });
+    expect(name).toBe('shop');
+    expect(Object.keys(unzipSync(zip))).toContain('shop/src/luna/routes.ts');
+  });
+
+  it("a re-export rewrites src/luna/ and static/'s site files, and keeps the developer's files", async () => {
+    const out = path.join(dir, 'out-svelte');
+    await writeSvelteProject(out, await exportSvelte(store));
+    await writeFile(path.join(out, 'src/routes/+layout.svelte'), '<!-- mine -->');
+    await writeFile(path.join(out, 'static/robots.txt'), 'old');
+    const again = await writeSvelteProject(out, await exportSvelte(store));
+    expect(again.kept).toContain('src/routes/+layout.svelte');
+    expect(await readFile(path.join(out, 'src/routes/+layout.svelte'), 'utf8')).toBe('<!-- mine -->');
+    expect(again.written).toContain('static/robots.txt');
+  });
+});
+
+describe('browser tests in every exported app', () => {
+  it('adds Playwright, the tests and the fake Luna to React, Vue, Angular and Svelte', async () => {
+    for (const make of [exportReact, exportVue, exportAngular, exportSvelte]) {
+      const r = await make(store, { pwa: true });
+      const pkg = JSON.parse(text(r.files['package.json']));
+      expect(pkg.devDependencies).toHaveProperty('@playwright/test');
+      expect(pkg.scripts['test:e2e']).toBe('npm run build && playwright test');
+      expect(pkg.scripts['e2e:install']).toBe('playwright install chromium');
+      const config = text(r.files['playwright.config.ts']);
+      expect(config).toContain("command: process.env.E2E_START || \"npm start\"");
+      expect(config).toContain('LUNA_KEY: "pk_e2e_local"');
+      expect(config).toContain('webServer: remote');
+      expect(text(r.files['e2e/site.spec.ts'])).toContain("import { site } from '../src/luna/site';");
+      expect(text(r.files['e2e/luna.setup.ts'])).toContain("req.headers['x-api-key'] !== LUNA_KEY");
+      expect(text(r.files['.gitignore'])).toContain('playwright-report/');
+      expect(text(r.files['README.md'])).toContain('## Before production: the browser tests');
+      const site = text(r.files['src/luna/site.ts']);
+      expect(site).toContain('pwa: true');
+      expect(site).toMatch(/files: \[[^\]]*"robots\.txt"/);
+      // A heading that is a field is not the page's text (Luna fills it).
+      expect(site).toMatch(/path: "\/docs", [^\n]*text: undefined/);
+    }
   });
 });

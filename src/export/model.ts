@@ -271,7 +271,8 @@ export async function buildSiteModel(store: SiteStore, o: ExportOptions = {}, re
           const h = attr(el, 'href');
           if (h && internal(h)) links.push(h);
         }
-        if (!text && /^h[1-3]$/.test(el.tagName)) {
+        // (Not a field's: Luna fills that with its value.)
+        if (!text && /^h[1-3]$/.test(el.tagName) && attr(el, 'data-field') === undefined) {
           // A text of its own (not across elements: the rendered HTML has them in between).
           for (const c of el.childNodes as any[]) {
             const t = c.nodeName === '#text' ? String(c.value).replace(/\s+/g, ' ').trim() : '';
@@ -334,8 +335,11 @@ export function siteMapTs(m: SiteModel, header: string, fields: Map<string, stri
     (p) =>
       `    { id: ${JSON.stringify(p.rec.id)}, key: ${JSON.stringify(p.key)}, path: ${JSON.stringify(p.path)}, title: ${JSON.stringify(p.title)}, access: ${JSON.stringify(p.access)}, text: ${p.text ? JSON.stringify(p.text) : 'undefined'}, links: ${JSON.stringify(p.links)}, fields: ${JSON.stringify([...new Set(fields.get(p.rec.id) || [])])} },`,
   );
-  return `// ${header}\n/** The site map: every exported page, its address and who may see it. */\nexport interface SitePage {\n  id: string;\n  key: string;\n  path: string;\n  title: string;\n  access: 'public' | 'users' | 'guests';\n  /** A heading of the page, for the tests. */\n  text?: string;\n  /** Its links to other pages. */\n  links: string[];\n  /** Its text fields (filled from the content API). */\n  fields: string[];\n}\n\nexport const site: { name: string; lang: string; pages: SitePage[] } = {\n  name: ${JSON.stringify(m.title)},\n  lang: ${JSON.stringify(m.lang)},\n  pages: [\n${rows.join('\n')}\n  ],\n};\n`;
+  return `// ${header}\n/** The site map: every exported page, its address and who may see it. */\nexport interface SitePage {\n  id: string;\n  key: string;\n  path: string;\n  title: string;\n  access: 'public' | 'users' | 'guests';\n  /** A heading of the page, for the tests. */\n  text?: string;\n  /** Its links to other pages. */\n  links: string[];\n  /** Its text fields (filled from the content API). */\n  fields: string[];\n}\n\nexport const site: {\n  name: string;\n  lang: string;\n  pages: SitePage[];\n  /** The site's files at the root (robots.txt, sitemap.xml…). */\n  files: string[];\n  /** Exported as an installable app. */\n  pwa: boolean;\n} = {\n  name: ${JSON.stringify(m.title)},\n  lang: ${JSON.stringify(m.lang)},\n  pages: [\n${rows.join('\n')}\n  ],\n  files: ${JSON.stringify(siteFilesOf(m))},\n  pwa: ${m.project.pwa},\n};\n`;
 }
+
+/** The site's own files the export serves at the root. */
+const siteFilesOf = (m: SiteModel) => SITE_FILES.filter((n) => m.files[`public/${n}`] !== undefined);
 
 export function pwaIcon(title: string, color: string): string {
   const letter = (title.trim()[0] || 'L').toUpperCase().replace(/[<&>"]/g, '');
@@ -357,15 +361,15 @@ export function zipExport(r: ExportResult): { zip: Uint8Array; name: string; rep
  * site no longer has), the site's files under public/ and the images, and
  * leaves the developer's files as they are, naming those it skipped.
  */
-export async function writeExport(dir: string, r: ExportResult, generatedDir: string): Promise<{ written: string[]; kept: string[] }> {
+export async function writeExport(dir: string, r: ExportResult, generatedDir: string, publicDir = 'public'): Promise<{ written: string[]; kept: string[] }> {
   const fs = await import('node:fs/promises');
   const path = await import('node:path');
   const { existsSync } = await import('node:fs');
   await fs.rm(path.join(dir, ...generatedDir.split('/')), { recursive: true, force: true });
   const written: string[] = [];
   const kept: string[] = [];
-  const siteFiles = new Set(SITE_FILES.map((n) => `public/${n}`));
-  const generated = (p: string) => p.startsWith(generatedDir + '/') || p.startsWith('public/luna-assets/');
+  const siteFiles = new Set(SITE_FILES.map((n) => `${publicDir}/${n}`));
+  const generated = (p: string) => p.startsWith(generatedDir + '/') || p.startsWith(`${publicDir}/luna-assets/`);
   for (const [p, body] of Object.entries(r.files)) {
     const file = path.join(dir, ...p.split('/'));
     if (!generated(p) && !siteFiles.has(p) && existsSync(file)) {

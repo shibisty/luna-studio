@@ -137,7 +137,7 @@ export const TSCONFIG = `{
     "isolatedModules": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "server", "test", "vite.config.ts", "env.d.ts"],
+  "include": ["src/**/*.ts", "src/**/*.vue", "server", "test", "e2e", "vite.config.ts", "playwright.config.ts", "env.d.ts"],
   "exclude": ["server/deno.ts", "dist"]
 }
 `;

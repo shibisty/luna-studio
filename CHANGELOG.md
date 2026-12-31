@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.9.0 (2026-12-31)
+
+### Export → Svelte app
+- A new entry in Export ▾, **Svelte app…** (and `lunastudio export --svelte [folder | file.zip]`),
+  with the same requirements as React, Vue and Angular: every page at its own address, rendered
+  on the server and taken over in the browser, the content API through the app's server with the
+  project's key, TypeScript (svelte-check), tests in the project, a PWA as an option.
+- A SvelteKit project (Svelte 5, SvelteKit 3): one catch-all route (`src/routes/[...path]`) shows
+  the pages of `src/luna/routes.ts`, each page and linked component a `.svelte` file loaded when
+  first shown; the fields come from SvelteKit's `load` (fetched on the server, reused in the
+  browser); `src/hooks.server.ts` forwards `/api/luna/*` to luna-pages; adapter-node builds a
+  server that runs on Node and on Deno (`npm run start:deno`); `$app/env/private` for
+  LUNA_PAGES_URL and LUNA_KEY. The PWA is SvelteKit's own service worker (no plugin).
+- Checked on a real site: every page pixel-identical to the studio's published page, as in the
+  other three targets.
+
+### Browser tests before production, in every exported app
+- React, Vue, Angular and Svelte projects carry Playwright tests (`e2e/`, `playwright.config.ts`):
+  every page opens with status 200, its title and `data-luna-page`, without uncaught errors,
+  console errors, hydration mismatches, failed requests or broken images; links between the pages
+  navigate in the app without reloading; fields come from Luna rendered on the server and the key
+  is not in the page; the content API is read only; unknown addresses answer 404; the site's files
+  (robots.txt, sitemap.xml, llms.txt) are served; the PWA's manifest and service worker.
+- `npm run test:e2e` builds the app and starts it with a fake Luna (which also checks the key);
+  `BASE_URL=https://staging… npx playwright test` runs the same tests against a deployed app and
+  its real Luna. `npm run e2e:install` once for the browser; `E2E_START="npm run start:deno"` for Deno.
+- The site map (`src/luna/site.ts`) also lists the site's files and the PWA option; a page's test
+  text is no longer a field's placeholder.
+
 ## 0.8.0 (2026-12-31)
 
 ### Export → Vue app and Angular app

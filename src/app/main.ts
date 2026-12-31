@@ -67,6 +67,10 @@ const UI = {
     exportAngularHint: 'The published pages as an Angular project: clean addresses, server rendering, signals and HttpClient, Node or Deno, tests.',
     exportAngularTitle: 'Export as an Angular app',
     exportAngularText: 'A project you keep developing (Angular CLI): a route per page at its own address, rendered on the server and hydrated in the browser, signals and HttpClient for the content, a server for Node or Deno that talks to Luna with the project key. Only published pages are exported.',
+    exportSvelte: 'Svelte app…',
+    exportSvelteHint: 'The published pages as a SvelteKit project: clean addresses, server rendering, load for the content, Node or Deno, tests.',
+    exportSvelteTitle: 'Export as a Svelte app',
+    exportSvelteText: 'A project you keep developing (SvelteKit): every page at its own address, rendered on the server and taken over in the browser, the content through SvelteKit’s load, a server for Node or Deno that talks to Luna with the project key, browser tests to run before production. Only published pages are exported.',
     exportReactName: 'Project name',
     exportReactPwa: 'Installable app that works offline (PWA)',
     exportReactGo: 'Download ZIP',
@@ -156,6 +160,10 @@ const UI = {
     exportAngularHint: 'Опубликованные страницы как проект Angular: ЧПУ, рендер на сервере, signals и HttpClient, Node или Deno, тесты.',
     exportAngularTitle: 'Экспорт в приложение Angular',
     exportAngularText: 'Проект, который вы дальше развиваете сами (Angular CLI): маршрут на каждую страницу по её адресу, рендер на сервере и гидратация в браузере, signals и HttpClient для контента, сервер для Node или Deno, который ходит в Luna с ключом проекта. Экспортируются только опубликованные страницы.',
+    exportSvelte: 'Приложение Svelte…',
+    exportSvelteHint: 'Опубликованные страницы как проект SvelteKit: ЧПУ, рендер на сервере, load для контента, Node или Deno, тесты.',
+    exportSvelteTitle: 'Экспорт в приложение Svelte',
+    exportSvelteText: 'Проект, который вы дальше развиваете сами (SvelteKit): каждая страница по своему адресу, рендер на сервере и продолжение работы в браузере, контент через load из SvelteKit, сервер для Node или Deno, который ходит в Luna с ключом проекта, браузерные тесты для проверки перед продом. Экспортируются только опубликованные страницы.',
     exportReactName: 'Название проекта',
     exportReactPwa: 'Устанавливаемое приложение, работает офлайн (PWA)',
     exportReactGo: 'Скачать ZIP',
@@ -676,16 +684,17 @@ async function main(): Promise<void> {
     };
   }
 
-  // Local folder only: the published pages as an app project — React, Vue or Angular (SSR, Node or Deno;
+  // Local folder only: the published pages as an app project — React, Vue, Angular or Svelte (SSR, Node or Deno;
   // a PWA if ticked).
   const APP_WORDS = {
     react: { title: w.exportReactTitle, text: w.exportReactText },
     vue: { title: w.exportVueTitle, text: w.exportVueText },
     angular: { title: w.exportAngularTitle, text: w.exportAngularText },
+    svelte: { title: w.exportSvelteTitle, text: w.exportSvelteText },
   };
   const exportApp = isRemote
     ? null
-    : async (target: 'react' | 'vue' | 'angular') => {
+    : async (target: 'react' | 'vue' | 'angular' | 'svelte') => {
         const dlg = el('dialog', { class: 'luna-dialog', 'aria-labelledby': 'react-title' });
         const name = el('input', { id: 'react-name', type: 'text', value: store.get('reactName') || state.site || 'site', autocomplete: 'off', spellcheck: 'false' });
         const pwa = el('input', { id: 'react-pwa', type: 'checkbox' });
@@ -746,6 +755,7 @@ async function main(): Promise<void> {
           { label: w.exportReact, hint: w.exportReactHint, run: () => void exportApp('react') },
           { label: w.exportVue, hint: w.exportVueHint, run: () => void exportApp('vue') },
           { label: w.exportAngular, hint: w.exportAngularHint, run: () => void exportApp('angular') },
+          { label: w.exportSvelte, hint: w.exportSvelteHint, run: () => void exportApp('svelte') },
         ]
       : []),
     ...(pullFolder ? (['divider', { label: w.pull, hint: w.pullHint, run: () => void pullFolder!() }] as MenuItem[]) : []),

@@ -13,6 +13,7 @@ import { SiteStore } from './siteStore';
 import { exportReact, writeReactProject } from '../export/react';
 import { exportVue, writeVueProject } from '../export/vue';
 import { exportAngular, writeAngularProject } from '../export/angular';
+import { exportSvelte, writeSvelteProject } from '../export/svelte';
 import { zipExport } from '../export/model';
 import { mcpConfig, type StudioOptions } from './studio';
 import { listMcpRuns, projectLabel, projectPort, sameProject, type McpProject, type McpRun } from './mcpPort';
@@ -33,6 +34,7 @@ Usage
   lunastudio export --react [folder] the site as a React app (SSR, Redux, Node or Deno)
   lunastudio export --vue [folder]   the site as a Vue app (SSR, Pinia Colada, Node or Deno)
   lunastudio export --angular [folder] the site as an Angular app (SSR, signals, Node or Deno)
+  lunastudio export --svelte [folder] the site as a SvelteKit app (SSR, load, Node or Deno)
   lunastudio import <file.zip>       replace the site's designs with an archive's
   lunastudio help [command]          more about a command
 
@@ -105,7 +107,7 @@ Options
                  folder is always allowed. Uploaded files are public.
 `,
   export: `lunastudio export [file.zip] [--site <folder>]
-lunastudio export --react | --vue | --angular [folder | file.zip] [options]
+lunastudio export --react | --vue | --angular | --svelte [folder | file.zip] [options]
 
 Writes the site as a grapesjs-pages archive (default <site name>-<date>.zip
 here); "-" writes it to stdout. A Luna dashboard imports it (Export / Import
@@ -121,10 +123,18 @@ rewrites src/luna/ only and keeps your own files; or a .zip.
 With --vue: the same as a Vue project — vue-router, Pinia with Pinia Colada
 for the content (fetched on the server too), Vite, vue-tsc. With --angular:
 an Angular CLI project — the router, signals and HttpClient (httpResource),
-SSR with AngularAppEngine in the same Hono server for Node or Deno.
+SSR with AngularAppEngine in the same Hono server for Node or Deno. With
+--svelte: a SvelteKit project — the pages through one route, their fields
+from SvelteKit's load (on the server, reused in the browser), adapter-node
+for Node or Deno, svelte-check.
 
-Options (--react, --vue, --angular)
-  --pwa              installable, works offline (vite-plugin-pwa; @angular/service-worker)
+Every app has browser tests too (Playwright, e2e/): npm run test:e2e builds
+it and checks every page, the links, the fields, 404 and the PWA with a
+fake Luna; BASE_URL=https://… npx playwright test checks a deployed one.
+
+Options (--react, --vue, --angular, --svelte)
+  --pwa              installable, works offline (vite-plugin-pwa; @angular/service-worker;
+                     SvelteKit's service worker)
   --name <name>      the npm package's name (default: the site's)
   --pages-url <url>  luna-pages for .env.example (default: the dashboard's)
   --key <pk_...>     the project's browser key for .env.example
@@ -359,14 +369,14 @@ async function siteFor(opts: Record<string, string | boolean>, project: Project 
 }
 
 async function cmdExport(argv: string[], project: Project | null): Promise<void> {
-  const { args, opts } = parseArgs(argv, ['site', 'name', 'pages-url', 'key'], ['react', 'vue', 'angular', 'pwa']);
+  const { args, opts } = parseArgs(argv, ['site', 'name', 'pages-url', 'key'], ['react', 'vue', 'angular', 'svelte', 'pwa']);
   if (opts.help) return void out(COMMAND_HELP.export);
-  const targets = (['react', 'vue', 'angular'] as const).filter((t) => opts[t]);
-  if (targets.length > 1) throw new Error('choose one of --react, --vue, --angular');
+  const targets = (['react', 'vue', 'angular', 'svelte'] as const).filter((t) => opts[t]);
+  if (targets.length > 1) throw new Error('choose one of --react, --vue, --angular, --svelte');
   const store = new SiteStore(await siteFor(opts, project));
   await store.load();
   if (targets.length) return exportAppCommand(targets[0], store, args, opts, project);
-  if (opts.pwa || opts.name || opts['pages-url'] || opts.key) throw new Error('--pwa, --name, --pages-url and --key go with --react, --vue or --angular');
+  if (opts.pwa || opts.name || opts['pages-url'] || opts.key) throw new Error('--pwa, --name, --pages-url and --key go with --react, --vue, --angular or --svelte');
   const bytes = await packProject(store, `luna-studio ${VERSION}`);
   if (args[0] === '-') return void process.stdout.write(Buffer.from(bytes));
   const name = (store.records.get('site')?.name || 'site').replace(/[^\p{L}\p{N}._-]+/gu, '-') || 'site';
@@ -379,9 +389,10 @@ const APP_EXPORTS = {
   react: { make: exportReact, write: writeReactProject, dev: 'npm run dev     # http://localhost:3000' },
   vue: { make: exportVue, write: writeVueProject, dev: 'npm run dev     # http://localhost:3000' },
   angular: { make: exportAngular, write: writeAngularProject, dev: 'npm run dev     # ng serve, http://localhost:3000' },
+  svelte: { make: exportSvelte, write: writeSvelteProject, dev: 'npm run dev     # vite dev, http://localhost:3000' },
 };
 
-/** `lunastudio export --react | --vue | --angular`: the app project into a folder or a ZIP. */
+/** `lunastudio export --react | --vue | --angular | --svelte`: the app project into a folder or a ZIP. */
 async function exportAppCommand(target: keyof typeof APP_EXPORTS, store: SiteStore, args: string[], opts: Record<string, string | boolean>, project: Project | null): Promise<void> {
   const t = APP_EXPORTS[target];
   const siteName = store.records.get('site')?.name;
@@ -402,7 +413,7 @@ async function exportAppCommand(target: keyof typeof APP_EXPORTS, store: SiteSto
   const { written, kept } = await t.write(dir, r);
   out(`${dir}: ${r.pages} pages, ${written.length} files written${kept.length ? `, ${kept.length} of yours kept (${kept.slice(0, 4).join(', ')}${kept.length > 4 ? ', …' : ''})` : ''}\n`);
   printReport(r.report);
-  if (!kept.length) out(`\nNext:\n  cd ${path.relative(process.cwd(), dir) || '.'}\n  npm install\n  ${t.dev}\n  npm test\n`);
+  if (!kept.length) out(`\nNext:\n  cd ${path.relative(process.cwd(), dir) || '.'}\n  npm install\n  ${t.dev}\n  npm test\n  npm run e2e:install   # once: the browser for the tests below\n  npm run test:e2e      # in a browser, before production\n`);
 }
 
 function printReport(report: string[]): void {

@@ -21,6 +21,7 @@ import type { SiteStore } from '../../server/siteStore';
 import { buildSiteModel, siteMapTs, writeExport, zipExport, attr, type Element, type ExportOptions, type ExportResult } from '../model';
 import { JsxWriter, jsxValue } from './jsx';
 import * as T from './template';
+import { addE2e } from '../e2e';
 
 export { componentName } from '../model';
 export type ReactExportOptions = ExportOptions;
@@ -200,7 +201,7 @@ export async function exportReact(store: SiteStore, o: ReactExportOptions = {}):
   gen('test/server.test.ts', T.TEST_SERVER);
   gen('test/links.test.ts', T.TEST_LINKS);
   gen('README.md', T.readme({ ...t, pages: m.pages.length, report }));
-  return { files, report, pages: m.pages.length };
+  return addE2e({ files, report, pages: m.pages.length }, { start: 'npm start' });
 }
 
 /** The export as a ZIP, everything under one folder (the package's name). */

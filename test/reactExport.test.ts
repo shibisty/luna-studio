@@ -207,13 +207,16 @@ describe('the studio route', () => {
       const files = unzipSync(new Uint8Array(await r.arrayBuffer()));
       expect(strFromU8(files['shop/package.json'])).toContain('vite-plugin-pwa');
       expect(strFromU8(files['shop/src/luna/pages/Home.tsx'])).toContain('<h1>Hi</h1>');
-      // The same route for Vue and Angular.
+      // The same route for Vue, Angular and Svelte.
       r = await fetch(`${base}/studio/api/export-vue.zip?name=shop`, { headers: H });
       expect(r.headers.get('content-disposition')).toContain('shop-vue.zip');
       expect(strFromU8(unzipSync(new Uint8Array(await r.arrayBuffer()))['shop/src/luna/pages/Home.vue'])).toContain('<h1>Hi</h1>');
       r = await fetch(`${base}/studio/api/export-angular.zip?name=shop`, { headers: H });
       expect(r.headers.get('content-disposition')).toContain('shop-angular.zip');
       expect(strFromU8(unzipSync(new Uint8Array(await r.arrayBuffer()))['shop/src/luna/pages/home.page.html'])).toContain('<h1>Hi</h1>');
+      r = await fetch(`${base}/studio/api/export-svelte.zip?name=shop`, { headers: H });
+      expect(r.headers.get('content-disposition')).toContain('shop-svelte.zip');
+      expect(strFromU8(unzipSync(new Uint8Array(await r.arrayBuffer()))['shop/src/luna/pages/Home.svelte'])).toContain('<h1>Hi</h1>');
     } finally {
       await studio.store.flush();
       await new Promise<void>((r) => server.close(() => r()));

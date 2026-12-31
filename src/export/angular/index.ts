@@ -18,6 +18,7 @@ import type { SiteStore } from '../../server/siteStore';
 import { buildSiteModel, kebab, siteMapTs, writeExport, zipExport, attr, type Element, type ExportOptions, type ExportResult } from '../model';
 import { constsTs, ngAttr, ngText, NgWriter } from './ngtpl';
 import * as T from './template';
+import { addE2e } from '../e2e';
 
 export type AngularExportOptions = ExportOptions;
 
@@ -196,7 +197,7 @@ export async function exportAngular(store: SiteStore, o: AngularExportOptions = 
   gen('test/server.test.ts', T.testServer(t));
   gen('test/links.test.ts', T.TEST_LINKS);
   gen('README.md', T.readme({ ...t, pages: m.pages.length, report }));
-  return { files, report, pages: m.pages.length };
+  return addE2e({ files, report, pages: m.pages.length }, { start: 'npm start' });
 }
 
 export async function exportAngularZip(store: SiteStore, o: AngularExportOptions = {}) {

@@ -10,6 +10,7 @@ import { buildGhPagesZip } from './ghPagesExport';
 import { exportReactZip } from '../export/react';
 import { exportVueZip } from '../export/vue';
 import { exportAngularZip } from '../export/angular';
+import { exportSvelteZip } from '../export/svelte';
 import { ContentStore, contentApi } from './contentStore';
 import { FormsStore, formsApi } from './formsStore';
 import { normalizeDashboard, Remote } from './remote';
@@ -259,14 +260,14 @@ export function createStudio(opts: StudioOptions): Studio {
       res.setHeader('Cache-Control', 'no-store');
       return void res.end(Buffer.from(bytes));
     }
-    const appExport = /^\/studio\/api\/export-(react|vue|angular)\.zip$/.exec(p);
+    const appExport = /^\/studio\/api\/export-(react|vue|angular|svelte)\.zip$/.exec(p);
     if (appExport && method === 'GET') {
-      // The published pages as an app project (src/export/<react|vue|angular>): SSR, a server for Node or Deno,
+      // The published pages as an app project (src/export/<react|vue|angular|svelte>): SSR, a server for Node or Deno,
       // the content through it, tests; optionally a PWA.
       await store.flush();
       const q = queryOf(req);
-      const target = appExport[1] as 'react' | 'vue' | 'angular';
-      const zipOf = target === 'vue' ? exportVueZip : target === 'angular' ? exportAngularZip : exportReactZip;
+      const target = appExport[1] as 'react' | 'vue' | 'angular' | 'svelte';
+      const zipOf = { react: exportReactZip, vue: exportVueZip, angular: exportAngularZip, svelte: exportSvelteZip }[target];
       let out: { zip: Uint8Array; name: string; report: string[] };
       try {
         out = await zipOf(store, {
