@@ -27,6 +27,12 @@ export interface McpBridgeOptions {
   resolve?: () => Promise<{ url: string; token?: string } | null>;
   /** How often to ask `resolve` while connected, ms (default 3000). */
   resolveEvery?: number;
+  /**
+   * More commands of the page the editor lives in, by name (the studio:
+   * the dashboard's applications and publishing a local folder there). One
+   * of the editor's own names is not replaced.
+   */
+  handlers?: Record<string, (params: any) => unknown>;
   /** Connected or not, and the server's URL. */
   onStatus?: (connected: boolean, url: string) => void;
   /** A dot in the corner showing the connection (default false). */
@@ -163,6 +169,7 @@ export function mcpBridge(opts: McpBridgeOptions = {}) {
     const frameSettled = () => new Promise((r) => setTimeout(r, 350));
 
     const handlers: Record<string, (p: any) => unknown> = {
+      ...(o.handlers || {}),
       ...contentHandlers({ editor, findComp, needPages, record, summary, historySettled, dataSettled }),
       async info() {
         const p = pm();

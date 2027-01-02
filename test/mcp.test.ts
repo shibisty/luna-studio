@@ -66,6 +66,36 @@ describe('the MCP server', () => {
     expect(names).not.toContain('eval');
   });
 
+  it('knows where a site\'s files go and how a local folder gets to the dashboard', async () => {
+    const tools = (await client.listTools()).tools;
+    const by = (n: string) => tools.find((t) => t.name === n)!;
+    expect(by('upload_file').description).toMatch(/top folder Assets, public/);
+    expect(by('list_files').description).toMatch(/Assets/);
+    expect(by('publish_to_dashboard').description).toMatch(/Assets/);
+    expect(Object.keys((by('publish_to_dashboard').inputSchema as any).properties).sort()).toEqual(['app', 'id']);
+    const said = client.getInstructions() || '';
+    for (const part of ['top folder Assets, which is public', 'list_apps', 'publish_to_dashboard', 'do not upload them one by one', 'Import → From the local folder', 'shared with the user has a role']) expect(said).toContain(part);
+
+    const calls: Array<[string, any]> = [];
+    await editor((method, params) => {
+      calls.push([method, params]);
+      if (method === 'dashboard_apps') return { dashboard: 'https://dashboard.example.com', publishesTo: null, apps: [{ id: 'a1', name: 'Shop', shared: true, access: { files: 'edit', pages: 'publish' } }] };
+      if (method === 'publish_to_dashboard') {
+        if (!params.app) throw new Error('This folder has not been published to an application yet: name one (app). Applications: Shop (a1).');
+        return { app: { id: 'a1', name: 'Shop' }, records: [{ kind: 'page', name: 'Home', id: 'p1', created: true, published: true }], warnings: [] };
+      }
+      return { ok: true };
+    });
+    await settle();
+    expect(textOf(await client.callTool({ name: 'list_apps', arguments: {} }))).toMatchObject({ apps: [{ id: 'a1', access: { files: 'edit' } }] });
+    expect(calls.at(-1)).toEqual(['dashboard_apps', {}]);
+    const no: any = await client.callTool({ name: 'publish_to_dashboard', arguments: {} });
+    expect(no.isError).toBe(true);
+    expect(no.content[0].text).toMatch(/name one \(app\)/);
+    expect(textOf(await client.callTool({ name: 'publish_to_dashboard', arguments: { id: 'p1', app: 'Shop' } }))).toMatchObject({ app: { id: 'a1' }, records: [{ published: true }] });
+    expect(calls.at(-1)).toEqual(['publish_to_dashboard', { id: 'p1', app: 'Shop' }]);
+  });
+
   it('tells one design with many contents (a template and records) from parts that repeat (components)', async () => {
     const tools = (await client.listTools()).tools;
     const ins = client.getInstructions() || '';

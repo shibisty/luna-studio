@@ -23,6 +23,22 @@
   so once when such an application is opened. The rule stays the dashboard's: what the role does not
   allow is refused there.
 
+### Claude (MCP)
+- **`list_apps`**: the dashboard the studio is signed in to, its applications (for one shared with
+  you, the access per section) and the application the local folder publishes to.
+- **`publish_to_dashboard`**: a record of the local folder that is published here goes to an
+  application and is published there — what "Publish → to the dashboard" does by hand; the
+  folder's pictures, fonts and `data:` URLs become files of the application's Assets. Data records
+  still go with Import → From the local folder.
+- The instructions say where a site's files live (the public folder Assets; `upload_file` puts
+  them there), that a publish to the dashboard uploads the folder's files by itself, in which order
+  to publish (components and the site's styles, then pages), and what a role's refusal means.
+- `mcpBridge({ handlers })`: the page an editor lives in can add commands of its own.
+
+### Fixed
+- A publish to the dashboard that did not go through (the record is a draft here, the dashboard
+  refused) no longer changes the application the folder publishes to.
+
 ## 0.10.0 (2026-12-31)
 
 ### Export → desktop app (Electron)

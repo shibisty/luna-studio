@@ -17,7 +17,7 @@
  *
  * Which application a folder publishes to is kept in `.studio/dashboard.json`.
  */
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { ContentStore } from './contentStore';
@@ -60,6 +60,16 @@ export function readDashboardLink(site: string): DashboardLink | null {
     return j && typeof j.url === 'string' && typeof j.app === 'string' ? { url: j.url, app: j.app, name: String(j.name || j.app), ...(j.settings && typeof j.settings === 'object' ? { settings: j.settings } : {}), ...(typeof j.icons === 'string' ? { icons: j.icons } : {}) } : null;
   } catch {
     return null;
+  }
+}
+
+/** Puts back what readDashboardLink gave before a publish that failed (null: the folder published nowhere). */
+export function restoreDashboardLink(site: string, link: DashboardLink | null): void {
+  if (link) return writeDashboardLink(site, link);
+  try {
+    rmSync(linkFile(site), { force: true });
+  } catch {
+    /* nothing to take back */
   }
 }
 

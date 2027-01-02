@@ -5,7 +5,7 @@ import { projectToApp } from './projectToApp';
 import { siteFolder } from './project';
 import { fail, HttpError, json, pathOf, queryOf, readBody, readJson, type Next, type Req, type Res } from './http';
 import { editorApi, previewHtml } from './localApi';
-import { publishToDashboard, readDashboardLink, writeDashboardLink } from './dashboardPublish';
+import { publishToDashboard, readDashboardLink, restoreDashboardLink, writeDashboardLink } from './dashboardPublish';
 import { buildGhPagesZip } from './ghPagesExport';
 import { exportReactZip } from '../export/react';
 import { exportVueZip } from '../export/vue';
@@ -216,8 +216,13 @@ export function createStudio(opts: StudioOptions): Studio {
       const old = readDashboardLink(store.dir);
       const name = typeof b.name === 'string' && b.name ? b.name : b.app;
       writeDashboardLink(store.dir, { url: cur.url, app: b.app, name, ...(old && old.url === cur.url && old.app === b.app && old.settings ? { settings: old.settings, ...(old.icons ? { icons: old.icons } : {}) } : {}) });
-      const report = await publishToDashboard(store, remote, b.app, b.kind, b.kind === 'site' ? 'site' : b.id, content);
-      return json(res, 200, report);
+      try {
+        return json(res, 200, await publishToDashboard(store, remote, b.app, b.kind, b.kind === 'site' ? 'site' : b.id, content));
+      } catch (e) {
+        // Nothing went there: the folder still publishes where it did before (or nowhere).
+        restoreDashboardLink(store.dir, old);
+        throw e;
+      }
     }
     // A project archive into an application, after the editor imported its designs there:
     // its storage, forms, and publishing what was published (src/server/projectToApp.ts).

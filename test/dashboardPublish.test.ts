@@ -197,6 +197,12 @@ describe('publishing a local record to a dashboard application', () => {
     await new Promise<void>((r) => app.listen(0, '127.0.0.1', () => r()));
     const url = `http://127.0.0.1:${(app.address() as any).port}`;
     try {
+      // A publish that does not go through (the page is a draft here) leaves the folder publishing nowhere…
+      s.put('page', ID(5), { name: 'Draft', slug: '/draft', layout_id: ID(1) }, null);
+      const send = (id: string, appId: string, name: string) =>
+        fetch(`${url}/studio/api/dashboard/publish`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Luna-Studio': '1' }, body: JSON.stringify({ kind: 'page', id, app: appId, name }) });
+      expect((await send(ID(5), 'app1', 'Shop')).status).toBe(422);
+      expect(readDashboardLink(path.join(dir, 'local'))).toBeNull();
       const r = await fetch(`${url}/studio/api/dashboard/publish`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Luna-Studio': '1' },
@@ -206,6 +212,9 @@ describe('publishing a local record to a dashboard application', () => {
       expect((await r.json()).records.at(-1)).toMatchObject({ name: 'Home', published: true });
       expect(dash.get('page', ID(4)).published?.html).toBe('<p>Hi</p>');
       expect(readDashboardLink(path.join(dir, 'local'))).toEqual({ url: base, app: 'app1', name: 'Shop' });
+      // …and later, where it published before: not at the application of the failed try.
+      expect((await send(ID(5), 'app2', 'Other')).status).toBe(422);
+      expect(readDashboardLink(path.join(dir, 'local'))).toMatchObject({ app: 'app1', name: 'Shop' });
       const g = await (await fetch(`${url}/studio/api/dashboard`)).json();
       expect(g).toEqual({ current: base, link: { url: base, app: 'app1', name: 'Shop' } });
       // Without the studio header a page elsewhere cannot make it publish.

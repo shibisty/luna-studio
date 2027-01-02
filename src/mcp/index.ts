@@ -83,7 +83,10 @@ Working on a page:
 
 CSS added with add_html / add_css goes to the open record. A component carries to every page it is on the rules that select its own elements by one class or #id (.site-head, .menu-link); descendant rules (.site-head a), and rules on body, :root or bare tags, stay on the page they were written on. So give every styled element of a component its own class.
 
-Images, video, files: upload_file sends a file of this computer to the application's file storage (luna-files) and answers its URL and markup; list_files shows what is there. Uploaded files are public. Use those URLs in HTML and in field values; no data: URIs for photos. Give every image an alt text. There is no video field yet: a <video> in the design is the same on every record.
+Images, video, files: upload_file sends a file of this computer to the application's file storage (luna-files) and answers its URL and markup; list_files shows what is there. A site's files live in the application's top folder Assets, which is public: upload_file puts them there by itself, so do not ask where. Use those URLs in HTML and in field values; no data: URIs for photos. Give every image an alt text. Private files of the application (documents in other folders) have no address a page could use and are not listed. There is no video field yet: a <video> in the design is the same on every record.
+
+A local folder and the dashboard. In a local folder publish writes files (body.html, index.html) and nothing is on the internet yet. To put it live on Luna: list_apps (the dashboard the studio is signed in to, its applications, the one this folder already publishes to), then publish_to_dashboard for what was published here — the linked components and the site's styles ("site") first, then each page. Pictures, fonts and other files the pages take from the folder, and data: URIs, are uploaded to the application's Assets by that publish and the addresses in the HTML, the CSS and the data are rewritten: do not upload them one by one beforehand, and do not rewrite the addresses yourself. Pages with data records (a template) do not go one by one: tell the user to open the application in the studio and choose Import → From the local folder, which brings the pages, their data, the forms and the files at once. When the project is the application itself (editor_status says so), publish is already live and publish_to_dashboard is not for it.
+An application shared with the user has a role: list_apps shows access per section (none, view, edit, publish, manage). What the role does not allow the dashboard refuses (403): say what was refused and that the project's owner can give the right; do not try another way round.
 
 Semantic components (Schema.org) — part of building a page, not an extra. The same tag means different things in different places: an <h1> is the headline of an Article and the name of a Product, so the element that holds a thing is an item (itemscope itemtype="https://schema.org/Product") and the elements in it are its properties (itemprop). Write these attributes in the HTML as you build, or mark what is there with mark_schema; add_block has ready parts (schema-article, schema-product, schema-offer, schema-rating, schema-review, schema-faq, schema-event, schema-business, schema-person, schema-service, schema-video, schema-recipe, schema-list).
 - Which: an article or a post → Article / BlogPosting / NewsArticle; goods → Product with an Offer; a service → Service; contacts with an address → LocalBusiness; a team member → Person; questions and answers → FAQPage; a date and a place → Event; a catalogue → ItemList. schema_types says what a type needs and what its properties hold. A page of plain text needs nothing.
@@ -460,6 +463,13 @@ export function createMcp(opts: McpOptions = {}): Mcp {
   tool('remove_favicon', 'Remove an icon of the site.', { alias: z.string() });
   tool('check_seo', 'What is missing for search engines: titles, descriptions, translations, addresses taken twice, per page and language.');
 
+  // A local folder and the dashboard (the studio's page does these: it is signed in, the editor is not).
+  tool('list_apps', "The dashboard the studio is signed in to and its applications, with the user's access per section when an application is shared with them, and the application this local folder publishes to.", {}, 'dashboard_apps');
+  tool('publish_to_dashboard', "A local folder only: send a record that is published here to an application of the dashboard and publish it there. The folder's pictures, fonts and data: URIs become files in the application's public Assets folder and the addresses are rewritten. Components and \"site\" (the site's styles) first, then pages. Not for data records (see the instructions).", {
+    id: z.string().optional().describe('Record id from list_records, or "site" (default: the open record)'),
+    app: z.string().optional().describe('The application: id or name from list_apps (default: the one this folder published to before)'),
+  });
+
   // Files of this computer (they do not pass through the editor).
   const files = filesClient({ project: p, roots: opts.fileRoots ?? [], remote: opts.remote });
   const direct = (name: string, description: string, shape: z.ZodRawShape, run: (a: any) => Promise<unknown>) =>
@@ -497,7 +507,7 @@ export function createMcp(opts: McpOptions = {}): Mcp {
   );
   direct(
     'upload_file',
-    'Upload an image, video, audio, document or archive of this computer to the application\'s files (luna-files). It becomes public. Answers its URL, its HTML and its value for an image / file field.',
+    'Upload an image, video, audio, document or archive of this computer to the application\'s files (luna-files): into its top folder Assets, public. The same file sent again is kept once. Answers its URL, its HTML and its value for an image / file field.',
     {
       path: z.string().describe('A path in the project or another allowed folder'),
       name: z.string().optional().describe('Another file name'),
@@ -514,7 +524,7 @@ export function createMcp(opts: McpOptions = {}): Mcp {
   );
   direct(
     'list_files',
-    "The application's public files in luna-files: names, URLs, types, sizes.",
+    "The application's public files in luna-files (the site's are in the folder Assets): names, URLs, types, sizes, folder_id. Private files are left out.",
     {
       search: z.string().optional().describe('Part of the name'),
       images: z.boolean().optional().describe('Images only'),

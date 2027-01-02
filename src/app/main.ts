@@ -963,6 +963,42 @@ async function main(): Promise<void> {
     );
   }
 
+  /* ---- what Claude (MCP) may ask of this page besides the editor ---- */
+  type AppItem = { id: string; name: string; owner?: boolean; access?: Record<string, string> };
+  const mcpApps = async (): Promise<AppItem[]> => (state.current ? (await api<{ items?: AppItem[] }>('GET', '/studio/api/apps')).items || [] : []);
+  const mcpHandlers = {
+    /** The dashboard, its applications with what the role may do, and where this folder publishes to. */
+    async dashboard_apps() {
+      if (!state.current) return { dashboard: null, hint: 'The studio is not signed in to a dashboard: the user signs in from the studio\'s bar.' };
+      const link = isRemote ? null : (await api<{ link: { app: string; name: string } | null }>('GET', '/studio/api/dashboard').catch(() => ({ link: null }))).link;
+      return {
+        dashboard: state.current,
+        open: isRemote ? { app: (target as any).app, name: remoteName } : 'the local folder',
+        ...(isRemote ? {} : { publishesTo: link ? { app: link.app, name: link.name } : null }),
+        // Someone else's application shared with the user: the level per section (none, view, edit, publish, manage).
+        apps: (await mcpApps()).map((a) => ({ id: a.id, name: a.name, ...(a.owner === false && a.access ? { shared: true, access: a.access } : {}) })),
+      };
+    },
+    /** A record of the local folder, published here, goes to an application; its pictures and fonts become the application's files. */
+    async publish_to_dashboard(q: { id?: string; app?: string }) {
+      const p = editor?.PagesManager;
+      if (!p) throw new Error('The editor is not ready.');
+      if (isRemote) throw new Error('This project is the application itself: publish puts a record live there.');
+      if (!state.current) throw new Error('The studio is not signed in to a dashboard: the user signs in from the studio\'s bar.');
+      const id = q.id || p.getActiveId();
+      const r = (await p.list()).find((x: any) => x.id === id);
+      if (!r) throw new Error('No such record: ' + id);
+      if ((r.kind || 'page') === 'page' && r.templateId) throw new Error('A data record goes to the dashboard with its content, not one by one: the user opens the application in the studio and chooses Import → From the local folder (it brings the pages, their data and the files).');
+      const all = await mcpApps();
+      const link = (await api<{ link: { app: string; name: string } | null }>('GET', '/studio/api/dashboard').catch(() => ({ link: null }))).link;
+      const want = String(q.app || link?.app || '').toLowerCase();
+      const app = all.find((a) => a.id.toLowerCase() === want) || all.find((a) => a.name.toLowerCase() === want);
+      if (!app) throw new Error((q.app ? `No application "${q.app}" in ${state.current}.` : 'This folder has not been published to an application yet: name one (app).') + ` Applications: ${all.map((a) => `${a.name} (${a.id})`).join(', ') || 'none'}.`);
+      const rep = await api<{ records: unknown[]; warnings: string[] }>('POST', '/studio/api/dashboard/publish', { kind: r.kind || 'page', id: r.id, app: app.id, name: app.name });
+      return { ...rep, app: { id: app.id, name: app.name }, dashboard: state.current };
+    },
+  };
+
   /* ---- the editor ---- */
   await loadBundle('/editor');
   editor = mount({
@@ -983,7 +1019,7 @@ async function main(): Promise<void> {
     callbacks: { dropbox: '/editor/dropbox-callback.html', microsoft: '/editor/microsoft-callback.html' },
     status: say,
     pagesOptions: { archiveName: () => `${(isRemote ? remoteName : state.site) || 'site'}-${new Date().toISOString().slice(0, 10)}` },
-    mcp: state.mcp ? { url: state.mcp.url, token: state.mcp.token, onStatus: mcpStatus, resolve: mcpWhere } : null,
+    mcp: state.mcp ? { url: state.mcp.url, token: state.mcp.token, onStatus: mcpStatus, resolve: mcpWhere, handlers: mcpHandlers } : null,
     // The sign-in settings start from the application's Luna (its own services).
     auth: isRemote ? lunaServices((target as any).url) : {},
   });

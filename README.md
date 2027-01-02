@@ -246,7 +246,8 @@ page), `update_record`, `publish`; components: `save_component`,
 `load_project_data`, `undo`, `redo`, `screenshot` (desktop, tablet, mobile);
 templates and data: `list_templates`, `save_template`, `set_page_template`,
 `bind_field`, `get_page_data`, `set_page_data`, `add_data_record`; files:
-`upload_file`, `list_files`; languages and SEO: `get_site`, `set_site`,
+`upload_file`, `list_files`; the dashboard: `list_apps`, `publish_to_dashboard`
+(a local folder's published record to an application, with its files); languages and SEO: `get_site`, `set_site`,
 `set_languages`, `set_translation`, `set_canvas_language`, `get_head`,
 `check_seo`;
 Schema.org: `schema_types`, `mark_schema`, `check_schema`; icons and files for
