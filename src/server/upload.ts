@@ -124,12 +124,13 @@ export function filesClient(opts: FilesOptions) {
       if (size <= MAX_DIRECT) {
         const fd = new FormData();
         fd.append('visibility', 'public');
+        fd.append('origin', 'assets'); // no folder named: the application's Assets
         fd.append('rename', '1');
         fd.append('dedupe', '1');
         fd.append('file', await openAsBlob(file, { type: mime }), as);
         return { app, ...shape(await req('POST', '/files', fd)) };
       }
-      const s = await req<any>('POST', '/uploads', { name: as, size, mime, sha256: await sha256(file), visibility: 'public', rename: true, dedupe: true });
+      const s = await req<any>('POST', '/uploads', { name: as, size, mime, sha256: await sha256(file), visibility: 'public', origin: 'assets', rename: true, dedupe: true });
       if (!s.upload) return { app, ...shape(s.file, true) };
       // The storage checks the exact size; a Blob of the file is streamed with its length.
       const r = await fetch(s.upload.url, { method: s.upload.method, headers: s.upload.headers || {}, body: await openAsBlob(file) });

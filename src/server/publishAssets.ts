@@ -8,8 +8,9 @@ import path from 'node:path';
  *
  * - Images kept in the page — `data:` URLs (luna-pages drops SVG ones: they
  *   can carry script) — and images of the folder named by a relative path
- *   (`images/logo.png`) become files of the application (luna-files, public)
- *   and the page names their address. The same content is uploaded once.
+ *   (`images/logo.png`) become files of the application (luna-files, public,
+ *   in its Assets folder) and the page names their address. The same content
+ *   is uploaded once. So do the values of records that name such a file.
  * - The site's style libraries (grapesjs-scripts: fonts, icon fonts) are
  *   `<link>`s in the pages, which luna-pages keeps only with custom code;
  *   they go into the site's CSS as `@import` instead (luna-pages keeps those
@@ -29,6 +30,9 @@ const MAX = 10 * 1024 * 1024;
 const DATA_URL = /data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/]+=*)/g;
 /** A relative address in an attribute, a project's JSON or url(): src="images/a.png", "src":"images/a.png", url('../x.svg'). */
 const REL = /(\b(?:src|href|poster|data-src)\s*=\s*["']|"(?:src|href|poster|data-src)"\s*:\s*"|url\(\s*["']?)((?![a-z][a-z0-9+.-]*:|\/\/|#|\/)[^"')\s?#]+\.(?:png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|mp4|webm|pdf))/gi;
+
+/** A bare relative path of a file: no scheme, not from the root, one of the kinds sent. */
+const FILE_PATH = /^(?![a-z][a-z0-9+.-]*:|\/|#)[^"'<>\s?#]+\.(?:png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|mp4|webm|pdf)$/i;
 
 export class AssetFiles {
   private done = new Map<string, Promise<string>>();
@@ -78,6 +82,42 @@ export class AssetFiles {
     let out = text.replace(DATA_URL, (whole) => urls.get(whole) ?? whole);
     out = out.replace(REL, (whole, pre: string, rel: string) => (urls.has(rel) ? pre + urls.get(rel) : whole));
     return out;
+  }
+
+  /** A file of the folder named by a bare relative path ("images/a.png"), as a file of the application; null when it is not one. */
+  private async named(value: string): Promise<string | null> {
+    if (value.length > 500 || !FILE_PATH.test(value)) return null;
+    let abs: string;
+    try {
+      abs = path.resolve(this.dir, decodeURIComponent(value));
+    } catch {
+      return null;
+    }
+    if (!abs.startsWith(path.resolve(this.dir) + path.sep) || !existsSync(abs)) return null;
+    const st = statSync(abs);
+    if (!st.isFile() || st.size > MAX) return null;
+    const bytes = new Uint8Array(readFileSync(abs));
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    return this.file(hash, path.basename(abs), bytes, MIME[path.extname(abs).slice(1).toLowerCase()] || 'application/octet-stream');
+  }
+
+  /**
+   * Values of a record (grapesjs-storage, a page's fields): a value that is
+   * the path of a file of the folder — an image, file or gallery field —
+   * names the application's file; texts with markup are rewritten as pages are.
+   */
+  async rewriteValues<T>(values: T): Promise<T> {
+    const walk = async (v: unknown): Promise<unknown> => {
+      if (typeof v === 'string') return (await this.named(v)) ?? (v.includes('data:') || /(?:src|href|poster)\s*=|url\(/i.test(v) ? this.rewrite(v) : v);
+      if (Array.isArray(v)) return Promise.all(v.map(walk));
+      if (v && typeof v === 'object') {
+        const out: Record<string, unknown> = {};
+        for (const [k, x] of Object.entries(v)) out[k] = await walk(x);
+        return out;
+      }
+      return v;
+    };
+    return (await walk(values)) as T;
   }
 
   /** A project's data (JSON) with its images as files. */

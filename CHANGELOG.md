@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.11.0 (2027-01-02)
+
+### A site's files in the application
+- What the studio sends to a dashboard application — pictures kept in the pages (`data:` URLs), files
+  of the folder the pages name (`images/logo.png`, fonts, a PDF) — are public files of the
+  application **in its Assets folder** (`origin: assets`; luna-files makes the folder, public for new
+  files, when it is not there). The page editor's asset manager uploads there too. Before, they
+  lay at the top of the application's files.
+- **Values of records** that name a file of the folder (an image, file or gallery field of
+  grapesjs-storage, also inside lists and objects) are sent the same way and name the file's
+  address there — on "publish to the dashboard" and on the import of a project archive.
+- **Import → Site archive into an application**: designs that were not published in the folder are
+  written again with their pictures as the application's files (before, a draft kept the folder's
+  paths, which the application cannot show). The status line says how many files went to Assets.
+- Needs luna-files with `origin` (Luna of 2027-01-02): an older one answers 400 to a large file's
+  reservation and leaves small files at the top.
+
+### Shared applications
+- The applications' list marks the ones shared with less than everything — "view only", "no
+  publishing", "no deleting" (the `access` the dashboard gives since sharing and roles) — and says
+  so once when such an application is opened. The rule stays the dashboard's: what the role does not
+  allow is refused there.
+
 ## 0.10.0 (2026-12-31)
 
 ### Export → desktop app (Electron)

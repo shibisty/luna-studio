@@ -25,7 +25,7 @@ import { HttpError } from './http';
 import { wire } from './localApi';
 import type { Remote } from './remote';
 import { iconsToFiles } from './siteFiles';
-import { AssetFiles, libraryImports, withImports } from './publishAssets';
+import { AssetFiles, libraryImports, withImports, type Upload } from './publishAssets';
 import type { Kind, Rec, SiteStore } from './siteStore';
 
 export interface DashboardLink {
@@ -68,8 +68,41 @@ export function writeDashboardLink(site: string, link: DashboardLink): void {
   writeFileSync(linkFile(site), JSON.stringify(link, null, 2) + '\n');
 }
 
-/** Publishes the local record `kind`/`id` to the application `app`. */
-export async function publishToDashboard(store: SiteStore, remote: Remote, app: string, kind: Kind, id: string, content?: ContentStore): Promise<DashboardPublishReport> {
+/**
+ * How the folder's files get into an application: a public file of its
+ * luna-files, in the folder Assets (`origin: assets` — luna-files makes the
+ * folder, public for new files, when it is not there); the same content is
+ * found there, not uploaded again.
+ */
+export function appUpload(remote: Remote, app: string): Upload {
+  return async (name, bytes, mime) => {
+    const fd = new FormData();
+    fd.append('visibility', 'public');
+    fd.append('origin', 'assets');
+    fd.append('rename', '1');
+    fd.append('dedupe', '1');
+    fd.append('file', new Blob([new Uint8Array(bytes)], { type: mime }), name);
+    const r = await remote.appRequest(app, 'files', 'POST', '/files', { body: fd });
+    if (!r.body?.url) throw new HttpError(502, `The application did not keep ${name}.`);
+    return String(r.body.url);
+  };
+}
+
+/**
+ * Publishes the local record `kind`/`id` to the application `app`. With
+ * `draft`, a record that is not published here is written there as a draft
+ * (its design, with its pictures as the application's files) and nothing is
+ * published — what an imported project's unpublished pages need.
+ */
+export async function publishToDashboard(
+  store: SiteStore,
+  remote: Remote,
+  app: string,
+  kind: Kind,
+  id: string,
+  content?: ContentStore,
+  opts: { draft?: boolean; assets?: AssetFiles } = {}
+): Promise<DashboardPublishReport> {
   const api = (method: string, rest: string, opts: { body?: unknown; ifMatch?: number | null; allow?: number[] } = {}) =>
     remote.appRequest(app, 'pages', method, `/editor${rest}`, opts);
   const report: DashboardPublishReport = { app, records: [], warnings: [] };
@@ -78,21 +111,11 @@ export async function publishToDashboard(store: SiteStore, remote: Remote, app: 
   if (kind === 'page' && local.template_id) {
     throw new HttpError(422, 'An entry is published with its content: use Import → From the local folder in the application.');
   }
-  if (kind !== 'site' && !local.published) throw new HttpError(422, 'Publish it here first.');
+  if (kind !== 'site' && !local.published && !opts.draft) throw new HttpError(422, 'Publish it here first.');
 
-  /** A public file of the application (luna-files); the same content is found there, not uploaded again. */
-  const upload = async (name: string, bytes: Uint8Array, mime: string): Promise<string> => {
-    const fd = new FormData();
-    fd.append('visibility', 'public');
-    fd.append('rename', '1');
-    fd.append('dedupe', '1');
-    fd.append('file', new Blob([new Uint8Array(bytes)], { type: mime }), name);
-    const r = await remote.appRequest(app, 'files', 'POST', '/files', { body: fd });
-    if (!r.body?.url) throw new HttpError(502, `The application did not keep ${name}.`);
-    return String(r.body.url);
-  };
+  const upload = appUpload(remote, app);
   // Images in the pages (data: URLs, the folder's files) become the application's files.
-  const assets = new AssetFiles(store.dir, upload);
+  const assets = opts.assets ?? new AssetFiles(store.dir, upload);
 
   /**
    * The site's SEO settings go along with whatever is published: the pages'
@@ -207,7 +230,8 @@ export async function publishToDashboard(store: SiteStore, remote: Remote, app: 
       // Values merge there: what is not here any more is deleted.
       const values: Record<string, unknown> = { ...entry.values };
       for (const k of Object.keys((cur.status !== 404 && cur.body?.values) || {})) if (!(k in values)) values[k] = null;
-      await contentCall('PUT', `/entries/${encodeURIComponent(rid)}`, { body: { template_id: entry.template_id || tid, name: r.name, slug: r.slug, values } });
+      // A value that names a file of the folder (an image field) names the application's file.
+      await contentCall('PUT', `/entries/${encodeURIComponent(rid)}`, { body: { template_id: entry.template_id || tid, name: r.name, slug: r.slug, values: await assets.rewriteValues(values) } });
     }
   };
 
@@ -257,6 +281,6 @@ export async function publishToDashboard(store: SiteStore, remote: Remote, app: 
     return rid;
   };
 
-  await push(local, true, true);
+  await push(local, !opts.draft, true);
   return report;
 }

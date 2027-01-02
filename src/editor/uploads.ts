@@ -16,8 +16,9 @@ export interface FilesConfig {
 
 /**
  * Images in luna-files: the asset manager lists the application's public
- * images and uploads new ones there (public, a free name when one is
- * taken, the same content again is the file already there).
+ * images and uploads new ones there (public, into the application's Assets
+ * folder, a free name when one is taken, the same content again is the file
+ * already there).
  */
 export function uploader(files: FilesConfig, words: Words, say: (text: string, isError: boolean) => void) {
   const call = (method: string, path: string, body?: BodyInit, extra: Record<string, string> = {}) => {
@@ -46,6 +47,7 @@ export function uploader(files: FilesConfig, words: Words, say: (text: string, i
     if (file.size <= files.max) {
       const fd = new FormData();
       fd.append('visibility', 'public');
+      fd.append('origin', 'assets'); // no folder named: luna-files keeps a site's pictures in Assets
       fd.append('rename', '1');
       fd.append('dedupe', '1');
       fd.append('file', file, file.name);
@@ -53,7 +55,7 @@ export function uploader(files: FilesConfig, words: Words, say: (text: string, i
     }
     const json = { 'Content-Type': 'application/json' };
     const sum = await sha256(file);
-    const meta: Record<string, unknown> = { name: file.name, size: file.size, mime: file.type, visibility: 'public', rename: true, dedupe: !!sum };
+    const meta: Record<string, unknown> = { name: file.name, size: file.size, mime: file.type, visibility: 'public', origin: 'assets', rename: true, dedupe: !!sum };
     if (sum) meta.sha256 = sum;
     const s = await call('POST', '/uploads', JSON.stringify(meta), json);
     if (!s.upload) return s.file; // already there

@@ -12,6 +12,12 @@
       "runtimeExecutable": "node",
       "runtimeArgs": [".mod-staging/serve.mjs"],
       "port": 8924
+    },
+    {
+      "name": "studio",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["bin/lunastudio.js", "start", "C:\\OSPanel6\\home\\luna-studio\\site"],
+      "port": 5174
     }
   ]
 }

@@ -44,7 +44,7 @@ const UI = {
     importZipHintApp: 'Replace the designs with an archive’s (Export → Site archive).',
     exportZipDone: '%s is downloaded.',
     importAppConfirm: 'Import %s into %s? Its pages, templates, storage and forms replace the application’s of the same names, and what was published in it is published here.',
-    importAppDone: 'Imported: %s records, %s storage templates, %s storage entries, %s forms; %s published.',
+    importAppDone: 'Imported: %s records, %s storage templates, %s storage entries, %s forms; %s published; %s files into Assets.',
     importZipConfirm: 'Replace this folder\u2019s site with %s? The pages, templates, storage, forms and data records are replaced; files with the same names are overwritten.',
     importZipDone: 'Imported: %s records, %s files. Opening the site again…',
     importZip: 'Site archive (ZIP)…',
@@ -90,6 +90,8 @@ const UI = {
     uploaded: 'Uploaded: %s new, %s updated.',
     failed: 'Failed: %s',
     apps: 'Applications',
+    roleView: 'view only', roleEdit: 'no publishing', rolePublish: 'no deleting',
+    roleNote: 'Shared with you: %s. What your role does not let you do there is refused by the dashboard.',
     noApps: 'No applications',
     signedOutThere: 'Not signed in to that dashboard any more: back to the local folder.',
     publishWhat: 'Publish “%s”',
@@ -142,7 +144,7 @@ const UI = {
     importZipHintApp: 'Заменить дизайн дизайном из архива (Экспорт → Архив сайта).',
     exportZipDone: '%s скачан.',
     importAppConfirm: 'Импортировать %s в %s? Страницы, шаблоны, хранилище и формы заменят одноимённые в приложении, а то, что было в архиве опубликовано, опубликуется здесь.',
-    importAppDone: 'Импортировано: записей %s, шаблонов хранилища %s, записей хранилища %s, форм %s; опубликовано %s.',
+    importAppDone: 'Импортировано: записей %s, шаблонов хранилища %s, записей хранилища %s, форм %s; опубликовано %s; файлов в Assets: %s.',
     importZipConfirm: 'Заменить сайт этой папки архивом %s? Страницы, шаблоны, хранилище, формы и записи данных будут заменены, файлы с теми же именами перезаписаны.',
     importZipDone: 'Импортировано: записей %s, файлов %s. Открываю сайт заново…',
     importZip: 'Архив сайта (ZIP)…',
@@ -188,6 +190,8 @@ const UI = {
     uploaded: 'Загружено: новых %s, обновлено %s.',
     failed: 'Не удалось: %s',
     apps: 'Приложения',
+    roleView: 'только просмотр', roleEdit: 'без публикации', rolePublish: 'без удаления',
+    roleNote: 'Проект вам открыт: %s. То, чего ваша роль там не позволяет, дашборд отклонит.',
     noApps: 'Нет приложений',
     signedOutThere: 'Вы больше не вошли в этот дашборд: открыта локальная папка.',
     publishWhat: 'Опубликовать «%s»',
@@ -373,13 +377,22 @@ async function main(): Promise<void> {
   const mcpTag = (m?: { port: number; open: number } | null) => (state.mcp && m ? `  ·  MCP ${m.port}${m.open ? ' ●' : ''}` : '');
   const localOpen = (state.mcpServers || []).filter((x) => x.mine).length;
   picker.append(el('option', { value: 'local' }, `${w.local}: ${state.dir}${mcpTag(state.mcpPort ? { port: state.mcpPort, open: localOpen } : null)}`));
-  const apps: Array<{ id: string; name: string; mcp?: { port: number; open: number } }> = [];
+  // `access` (a shared application): the person's level in its sections, as the dashboard says it.
+  const apps: Array<{ id: string; name: string; owner?: string; access?: Record<string, string>; mcp?: { port: number; open: number } }> = [];
+  /** What a member's role in the designs leaves out, in words ("" for an owner or a full role). */
+  const roleTag = (a?: { access?: Record<string, string> }): string => {
+    const level = a?.access?.templates;
+    return level === 'view' || level === 'none' ? w.roleView : level === 'edit' ? w.roleEdit : level === 'publish' ? w.rolePublish : '';
+  };
   if (state.current) {
     const group = el('optgroup', { label: `${w.apps} · ${state.current.replace(/^https?:\/\//, '')}` });
     try {
       const res = await api<{ items: typeof apps }>('GET', '/studio/api/apps');
       apps.push(...(res.items || []));
-      apps.forEach((a) => group.append(el('option', { value: `app:${a.id}` }, `${a.name}${mcpTag(a.mcp)}`)));
+      apps.forEach((a) => group.append(el('option', { value: `app:${a.id}` }, `${a.name}${roleTag(a) ? ` — ${roleTag(a)}` : ''}${mcpTag(a.mcp)}`)));
+      // The open application is one shared with less than everything: say so once.
+      const open = target.mode === 'remote' ? apps.find((a) => a.id === target.app) : undefined;
+      if (roleTag(open)) say(fmt(w.roleNote, roleTag(open)));
       if (!apps.length) group.append(el('option', { value: '', disabled: '' }, w.noApps));
     } catch (e) {
       say(fmt(w.failed, (e as Error).message), true);
@@ -588,7 +601,7 @@ async function main(): Promise<void> {
       say(w.working);
       try {
         const rep = await editor.PagesManager.importArchive(bytes, { mode: 'replace', site: true });
-        const r = await api<{ published: number; templates: number; entries: number; forms: number; warnings: string[]; errors: string[] }>(
+        const r = await api<{ published: number; files?: number; templates: number; entries: number; forms: number; warnings: string[]; errors: string[] }>(
           'POST',
           `/studio/api/app-import?app=${encodeURIComponent((target as any).app)}`,
           bytes
@@ -597,7 +610,7 @@ async function main(): Promise<void> {
         // What luna-pages said on publishing (e.g. scripts left out without custom code), once each.
         const notes = [...new Set(r.warnings.map((x) => x.replace(/^[^:]*: /, '')))];
         say(
-          fmt(w.importAppDone, rep.created + rep.updated, r.templates, r.entries, r.forms, r.published) +
+          fmt(w.importAppDone, rep.created + rep.updated, r.templates, r.entries, r.forms, r.published, r.files ?? 0) +
             (notes.length ? ' ' + notes.join(' ') : '') +
             (errs.length ? ' ' + fmt(w.failed, errs.join('; ')) : ''),
           !!errs.length

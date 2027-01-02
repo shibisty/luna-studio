@@ -275,7 +275,9 @@ price) is in the element's settings, *Schema.org*; the blocks of that name are r
 languages of a site are not in these files yet, because nothing serves their addresses.
 
 `upload_file` sends files of this computer to the application's luna-files,
-where they are **public**. It takes them only from the project's folder and
+where they are **public** and lie in the folder **Assets** — as everything else the studio
+sends with a site (the pictures of published pages, the files records name, the page editor's
+uploads). It takes them only from the project's folder and
 the folders you name: `lunastudio mcp --files <folder>`,
 `"mcp": {"files": ["C:/Users/me/Pictures/site"]}` in `lunastudio.json`, or
 `LUNA_STUDIO_FILES`; never hidden files, and only images, video, audio,

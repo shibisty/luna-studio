@@ -48,4 +48,16 @@ describe('the accessibility widget on the pages the studio writes', () => {
     expect(r.files['src/luna/Accessibility.tsx']).toContain('ACCESSIBILITY_SRC: string | null = null');
     expect(r.report.join(' ')).toMatch(/accessibility widget is off/);
   });
+
+  it('comes on a button press with a11y.load "click"', async () => {
+    settings({ 'a11y.load': 'click', 'a11y.color': '#ffee00', 'a11y.position': 'middle_left' });
+    for (const html of [previewHtml(store, ID).html, strFromU8(unzipSync(await buildGhPagesZip(store))['index.html'])]) {
+      expect(html).not.toContain('<script id="aioa-adawidget"');
+      expect(html).toContain('<button type="button" id="luna-a11y" aria-label="Accessibility settings"');
+      expect(html).toContain('top:calc(50% - 24px);left:20px');
+      expect(html).toContain('background:#ffee00;color:#000');
+    }
+    settings({ 'a11y.load': 'click', 'a11y.enabled': false });
+    expect(previewHtml(store, ID).html).not.toContain('luna-a11y');
+  });
 });

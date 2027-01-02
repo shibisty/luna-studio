@@ -2,7 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { ContentStore } from './contentStore';
-import { publishToDashboard } from './dashboardPublish';
+import { appUpload, publishToDashboard } from './dashboardPublish';
+import { AssetFiles } from './publishAssets';
 import { FormsStore } from './formsStore';
 import { importProject } from './projectArchive';
 import type { Remote } from './remote';
@@ -17,6 +18,10 @@ import { SiteStore } from './siteStore';
  *     (an entry has its page's id: a page the application already had at
  *     that address gets the entry under its own id);
  *   - the forms (luna-forms, the same ids: the pages' forms keep working);
+ *   - the files: pictures kept in the designs (data: URLs) and the archive's
+ *     own files the designs and the records' values name (images/logo.png)
+ *     become public files of the application, in its Assets folder, and are
+ *     named by their address there — in what is published and in the drafts;
  *   - publishing: what was published in the folder is published there too,
  *     with the folder's HTML and CSS — the site's CSS first, then layouts,
  *     components, templates, pages — as the studio's "publish to the
@@ -26,6 +31,10 @@ import { SiteStore } from './siteStore';
  */
 export interface ProjectToAppReport {
   published: number;
+  /** Unpublished designs written with their pictures as the application's files. */
+  drafts: number;
+  /** Files sent to the application (its Assets folder). */
+  files: number;
   templates: number;
   entries: number;
   forms: number;
@@ -37,7 +46,7 @@ const ORDER = ['layout', 'component', 'template', 'page'] as const;
 
 export async function projectToApp(remote: Remote, app: string, zip: Uint8Array): Promise<ProjectToAppReport> {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'luna-project-'));
-  const report: ProjectToAppReport = { published: 0, templates: 0, entries: 0, forms: 0, warnings: [], errors: [] };
+  const report: ProjectToAppReport = { published: 0, drafts: 0, files: 0, templates: 0, entries: 0, forms: 0, warnings: [], errors: [] };
   const tryIt = async (what: string, f: () => Promise<unknown>) => {
     try {
       await f();
@@ -56,6 +65,8 @@ export async function projectToApp(remote: Remote, app: string, zip: Uint8Array)
     const pagesApi = (method: string, rest: string, opts: { body?: unknown; ifMatch?: number | null; allow?: number[] } = {}) =>
       remote.appRequest(app, 'pages', method, rest, opts);
     const enc = encodeURIComponent;
+    // One set of files for the whole project: the same picture is sent once.
+    const assets = new AssetFiles(tmp, appUpload(remote, app));
 
     // Storage: languages, templates.
     if (content.languages) await tryIt('languages', () => pagesApi('PUT', '/content/languages', { body: content.languages }));
@@ -81,7 +92,7 @@ export async function projectToApp(remote: Remote, app: string, zip: Uint8Array)
     for (const [id, e] of content.entries) {
       await tryIt(e.name || id, async () => {
         const rid = idThere(id);
-        await pagesApi('PUT', `/content/entries/${enc(rid)}`, { body: { template_id: e.template_id, name: e.name, slug: e.slug, values: e.values } });
+        await pagesApi('PUT', `/content/entries/${enc(rid)}`, { body: { template_id: e.template_id, name: e.name, slug: e.slug, values: await assets.rewriteValues(e.values) } });
         if ((e as any).published) await pagesApi('POST', `/content/entries/${enc(rid)}/publish`);
         report.entries++;
       });
@@ -99,7 +110,7 @@ export async function projectToApp(remote: Remote, app: string, zip: Uint8Array)
     const site = store.records.get('site');
     if (site?.published) {
       await tryIt('site', async () => {
-        const r = await publishToDashboard(store, remote, app, 'site', 'site', content);
+        const r = await publishToDashboard(store, remote, app, 'site', 'site', content, { assets });
         report.warnings.push(...r.warnings);
         report.published++;
       });
@@ -109,13 +120,28 @@ export async function projectToApp(remote: Remote, app: string, zip: Uint8Array)
       for (const r of store.list(kind)) {
         if (!r.published || done.has(r.id) || (kind === 'page' && r.template_id)) continue;
         await tryIt(r.name, async () => {
-          const out = await publishToDashboard(store, remote, app, kind, r.id, content);
+          const out = await publishToDashboard(store, remote, app, kind, r.id, content, { assets });
           for (const x of out.records) if (x.published) done.add(x.id);
           report.warnings.push(...out.warnings);
           report.published += out.records.filter((x) => x.published).length;
         });
       }
     }
+    // What is not published: the drafts the editor imported still name the folder's
+    // files (or keep pictures inside); written again with them as the application's files.
+    for (const kind of ORDER) {
+      for (const r of store.list(kind)) {
+        if (r.published || done.has(r.id) || (kind === 'page' && r.template_id)) continue;
+        const data = JSON.stringify(r.data ?? null);
+        if (!/data:[a-z]+\//.test(data) && !/\.(?:png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|mp4|webm|pdf)\b/i.test(data)) continue; // nothing to send
+        await tryIt(r.name, async () => {
+          const out = await publishToDashboard(store, remote, app, kind, r.id, content, { draft: true, assets });
+          report.warnings.push(...out.warnings);
+          report.drafts++;
+        });
+      }
+    }
+    report.files = assets.uploaded.length;
     return report;
   } finally {
     await rm(tmp, { recursive: true, force: true });

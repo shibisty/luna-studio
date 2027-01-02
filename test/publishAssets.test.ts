@@ -31,6 +31,16 @@ describe('images and libraries of published pages', () => {
     expect(await a.rewrite(`.x{background:url("data:image/svg+xml;base64,${SVG}")}`)).toMatch(/url\("https:\/\/files\.test\/[0-9a-f]{12}\.svg"\)/);
     expect(await a.rewriteData({ components: [{ attributes: { src: 'images/logo.png' } }] })).toEqual({ components: [{ attributes: { src: 'https://files.test/logo.png' } }] });
     expect(up).toHaveLength(2);
+    // Values of a record: a bare path of a file of the folder, in lists and objects too; markup in a text; the rest as it is.
+    const values = await a.rewriteValues({
+      cover: 'images/logo.png', gallery: ['images/logo.png', 'https://cdn.test/b.png'], meta: { icon: 'images/logo.png' }, body: '<p><img src="images/logo.png"></p>',
+      title: 'About images/logo.png', outside: '../../etc/passwd.png', absolute: '/images/logo.png', missing: 'images/none.png', n: 5, none: null,
+    });
+    expect(values).toEqual({
+      cover: 'https://files.test/logo.png', gallery: ['https://files.test/logo.png', 'https://cdn.test/b.png'], meta: { icon: 'https://files.test/logo.png' }, body: '<p><img src="https://files.test/logo.png"></p>',
+      title: 'About images/logo.png', outside: '../../etc/passwd.png', absolute: '/images/logo.png', missing: 'images/none.png', n: 5, none: null,
+    });
+    expect(up).toHaveLength(2);
   });
 
   it('puts the site’s style libraries first in its CSS as @import', () => {
